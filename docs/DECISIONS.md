@@ -232,3 +232,53 @@ Each entry: decision, alternatives considered, and why. Numbered in the order ma
 
 None. (`serde_json` and `rayon` were already workspace dependencies; the engine now uses them
 for payloads.)
+
+## D020: Filter language and semantics
+
+- **Decision:** A small text syntax (`AND`/`OR`/`NOT`, comparisons, `IN [...]`, `EXISTS`,
+  dotted paths) parsed by a hand-written recursive-descent parser into a `Filter` tree, which
+  also has a canonical `Display` form (parse(display(f)) == f, property-tested). Comparisons on
+  arrays match if any element matches; `a != v` is `NOT (a = v)` and so matches missing
+  fields; numbers compare as `f64`; comparisons across types are false; booleans only support
+  `=`/`!=`; `EXISTS` is false for null and empty arrays. Limits: 8 KiB of text, depth 32,
+  1024 `IN` values.
+- **Alternatives:** a JSON filter object only (verbose for humans and tests; the server can map
+  JSON onto the same tree later); a parser generator (a dependency for a 300-line grammar);
+  SQL-like three-valued logic for missing fields (surprising for `NOT`).
+- **Why:** One evaluator defines the semantics, and indexes are tested against it: for random
+  filters and payloads, an index's exact answer must equal the evaluator's and a superset
+  answer must contain it.
+
+## D021: Payload indexes in memory, rebuilt at open
+
+- **Decision:** Keyword (B-tree map of string to rows), numeric (sorted `(f64, row)` pairs) and
+  bool (two bitsets) indexes per sealed segment, built from the segment's payloads when it is
+  sealed or opened and when an index is created. The growing segment keeps parsed payloads and
+  is always scanned. Index definitions are catalog ops (WAL op 5, manifest v2).
+- **Alternatives:** persist index sections in segment files (faster open, more format and
+  verification work); a global index across segments (must be updated on seal and compaction).
+- **Why:** Segment-local indexes follow the segment's lifecycle with no extra consistency
+  protocol. Open cost is one JSON parse per row for collections with indexes; persisting them
+  is a possible M10 optimization if open time matters.
+
+## D022: Planner cost model and safety net
+
+- **Decision:** Per sealed segment: count matches exactly from indexes when every part of the
+  filter is indexed, take an index superset as an upper bound when only some `AND` parts are,
+  and otherwise sample 256 rows chosen by a golden-ratio sequence. Brute force costs one
+  distance per matching row plus a predicate check per examined row without an exact index; a
+  filtered walk with beam `ef / selectivity` (capped at 4096) costs 12 node visits per unit of
+  beam, at most the whole segment, at 4 units per visit plus the predicate. Constants come from
+  M2 and the first M5 benchmark run. If a walk returns fewer than `k` results while more may
+  exist, the segment is answered by brute force (`fallback`).
+- **Alternatives:** a fixed selectivity threshold (ignores segment size and index exactness);
+  ACORN-style filtered graph traversal (better for very selective unindexed filters, but a
+  different graph build); evenly strided sampling (aliases with periodic data: a filter on
+  `row % 10` sampled every 40 rows reads 100%, which the first version of the test caught).
+- **Why:** The cost model is simple enough to show in `explain` output and is calibrated on
+  measurements; the fallback means a wrong estimate costs time, never results.
+
+## Dependencies added in M5
+
+None new to the workspace; `vexa-engine` now uses `serde` (derive) for explain output, and
+`vexa-bench` depends on `vexa-engine`, `vexa-storage` and `tempfile`.

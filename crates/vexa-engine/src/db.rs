@@ -12,12 +12,15 @@
 
 use crate::collection::{Collection, Loc, SealedSegment};
 use crate::error::{EngineError, EngineResult};
+use crate::filter::{Filter, valid_field};
 use crate::growing::Growing;
 use crate::manifest::{CollectionEntry, Manifest, SegmentEntry};
 use crate::ops::{Op, PreparedPoint};
 use crate::options::{
     CollectionConfig, DbOptions, FsyncPolicy, MAX_BATCH, MAX_K, MAX_PAYLOAD_BYTES, validate_name,
 };
+use crate::payload_index::IndexKind;
+use crate::planner::Explain;
 use crate::segment::{
     Segment, SegmentData, Verify, open_referenced, parse_segment_file_name, segment_file_name,
     write_segment,
@@ -73,6 +76,8 @@ pub struct SearchRequest {
     pub with_payload: bool,
     /// Return stored (prepared) vectors.
     pub with_vector: bool,
+    /// Only points whose payload matches.
+    pub filter: Option<Filter>,
 }
 
 impl SearchRequest {
@@ -84,7 +89,14 @@ impl SearchRequest {
             ef: None,
             with_payload: false,
             with_vector: false,
+            filter: None,
         }
+    }
+
+    /// Adds a filter.
+    pub fn with_filter(mut self, filter: Filter) -> SearchRequest {
+        self.filter = Some(filter);
+        self
     }
 }
 
@@ -128,6 +140,10 @@ pub struct CollectionInfo {
     pub growing_rows: usize,
     /// Deleted rows still held by sealed segments.
     pub deleted_rows: usize,
+    /// Indexed payload fields.
+    pub indexes: Vec<(String, IndexKind)>,
+    /// Approximate memory held by payload indexes, in bytes.
+    pub index_bytes: usize,
     /// Data operations up to this sequence number are in segments.
     pub persisted_upto: u64,
 }
@@ -209,6 +225,15 @@ impl State {
                     self.names.remove(&c.name);
                 }
             }
+            Op::CreateIndex {
+                collection,
+                field,
+                kind,
+            } => {
+                if let Some(c) = self.collections.get_mut(&collection) {
+                    c.add_index(field, kind);
+                }
+            }
             Op::Upsert { collection, .. } | Op::Delete { collection, .. } => {
                 if let Some(c) = self.collections.get_mut(&collection) {
                     c.apply(seq, op);
@@ -248,6 +273,7 @@ impl State {
                             deleted: s.persisted_deleted as u64,
                         })
                         .collect(),
+                    indexes: c.indexes.clone(),
                 })
                 .collect(),
         }
@@ -495,19 +521,43 @@ impl Database {
             if w.catalog.contains_key(name) {
                 return Err(EngineError::CollectionExists(name.into()));
             }
-            Ok(Op::Create {
+            Ok(Some(Op::Create {
                 id: st.next_collection_id,
                 name: name.into(),
                 config,
-            })
+            }))
         })
     }
 
     /// Drops a collection and deletes its files.
     pub fn drop_collection(&self, name: &str) -> EngineResult<()> {
         self.catalog_op(|w, _| match w.catalog.get(name) {
-            Some(e) => Ok(Op::Drop { id: e.id }),
+            Some(e) => Ok(Some(Op::Drop { id: e.id })),
             None => Err(EngineError::CollectionNotFound(name.into())),
+        })
+    }
+
+    /// Indexes a payload field in every sealed segment (and future ones). Creating an index
+    /// that exists with the same kind does nothing; with another kind it is an error.
+    pub fn create_index(&self, collection: &str, field: &str, kind: IndexKind) -> EngineResult<()> {
+        if !valid_field(field) {
+            return Err(invalid(format!("invalid field path {field:?}")));
+        }
+        self.catalog_op(|w, st| {
+            let e = w
+                .catalog
+                .get(collection)
+                .ok_or_else(|| EngineError::CollectionNotFound(collection.into()))?;
+            let c = &st.collections[&e.id];
+            match c.indexes.iter().find(|(f, _)| f == field) {
+                Some((_, k)) if *k == kind => Ok(None),
+                Some((_, k)) => Err(invalid(format!("field {field} already has a {k} index"))),
+                None => Ok(Some(Op::CreateIndex {
+                    collection: e.id,
+                    field: field.into(),
+                    kind,
+                })),
+            }
         })
     }
 
@@ -530,20 +580,26 @@ impl Database {
             segments: c.segments.len(),
             growing_rows: c.growing.len(),
             deleted_rows: c.segments.iter().map(|s| s.tomb.count()).sum(),
+            indexes: c.indexes.clone(),
+            index_bytes: c.segments.iter().map(|s| s.index.memory_bytes()).sum(),
             persisted_upto: c.persisted_upto,
         })
     }
 
     /// Logs a catalog op durably, applies it with everything pending, and writes the manifest.
+    /// Every catalog call, even one that changes nothing, makes all earlier writes durable.
     fn catalog_op(
         &self,
-        build: impl FnOnce(&WalState, &State) -> EngineResult<Op>,
+        build: impl FnOnce(&WalState, &State) -> EngineResult<Option<Op>>,
     ) -> EngineResult<()> {
         let inner = &*self.inner;
         let mut durable = lock(&inner.sync)?;
         let mut w = lock(&inner.wal)?;
         w.check()?;
-        let op = build(&w, &*read(&inner.state)?)?;
+        let Some(op) = build(&w, &*read(&inner.state)?)? else {
+            // A no-op is still a durability barrier, like every catalog call.
+            return self.sync_locked(&mut durable, &mut w);
+        };
         let seq = w.next_seq;
         let logged = w
             .writer
@@ -566,6 +622,7 @@ impl Database {
                 );
             }
             Op::Drop { id } => w.catalog.retain(|_, e| e.id != *id),
+            Op::CreateIndex { .. } => {}
             Op::Upsert { .. } | Op::Delete { .. } => unreachable!("not a catalog op"),
         }
         let mut st = write(&inner.state)?;
@@ -772,6 +829,15 @@ impl Database {
 
     /// k-nearest-neighbor search.
     pub fn search(&self, collection: &str, req: &SearchRequest) -> EngineResult<Vec<Hit>> {
+        Ok(self.search_explain(collection, req)?.0)
+    }
+
+    /// Search, also returning the plan chosen for each segment.
+    pub fn search_explain(
+        &self,
+        collection: &str,
+        req: &SearchRequest,
+    ) -> EngineResult<(Vec<Hit>, Explain)> {
         if req.k == 0 || req.k > MAX_K {
             return Err(invalid(format!("k must be in 1..={MAX_K}")));
         }
@@ -782,7 +848,8 @@ impl Database {
         let c = st.collection(collection)?;
         let q = c.config.metric.prepare(&req.vector, c.config.dim)?;
         let ef = req.ef.unwrap_or(c.config.ef_search);
-        c.search(&q, req.k, ef)
+        let (cands, explain) = c.search(&q, req.k, ef, req.filter.as_ref());
+        let hits = cands
             .into_iter()
             .map(|cand| {
                 Ok(Hit {
@@ -796,7 +863,8 @@ impl Database {
                     vector: req.with_vector.then(|| c.vector(cand.loc).to_vec()),
                 })
             })
-            .collect()
+            .collect::<EngineResult<Vec<Hit>>>()?;
+        Ok((hits, explain))
     }
 
     // ------------------------------------------------------------- checkpoint
@@ -928,11 +996,9 @@ impl Database {
             for (id, row) in moved {
                 c.map.insert(id, Loc::Sealed(si, row));
             }
-            c.segments.push(SealedSegment {
-                tomb: Tombstones::new(seg.len()),
-                persisted_deleted: 0,
-                seg,
-            });
+            let tomb = Tombstones::new(seg.len());
+            let sealed = SealedSegment::new(seg, tomb, &c.indexes);
+            c.segments.push(sealed);
         }
         for &cid in &targets {
             if let Some(c) = st.collections.get_mut(&cid) {
@@ -990,6 +1056,7 @@ impl Database {
 
 fn load_collection(fs: &dyn Fs, dir: &Path, ce: &CollectionEntry) -> EngineResult<Collection> {
     let mut c = Collection::new(ce.id, ce.name.clone(), ce.config.clone(), ce.persisted_upto);
+    c.indexes = ce.indexes.clone();
     for se in &ce.segments {
         let path = dir.join(segment_file_name(se.id));
         let seg = open_referenced(fs, &path, Verify::Light)?;
@@ -1023,11 +1090,7 @@ fn load_collection(fs: &dyn Fs, dir: &Path, ce: &CollectionEntry) -> EngineResul
                 )));
             }
         }
-        c.segments.push(SealedSegment {
-            persisted_deleted: tomb.count(),
-            tomb,
-            seg,
-        });
+        c.segments.push(SealedSegment::new(seg, tomb, &ce.indexes));
     }
     Ok(c)
 }

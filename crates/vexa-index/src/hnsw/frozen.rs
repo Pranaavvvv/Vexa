@@ -74,6 +74,34 @@ impl<'a> GraphRef<'a> {
         })
     }
 
+    /// Rebuilds a view over slices that already passed [`GraphRef::new`] (for example when
+    /// the file was opened), skipping its O(nodes + slots) checks so that per-query access is
+    /// O(1). The caller must pass exactly the slices that were validated. Malformed input can
+    /// make a search panic on an out-of-bounds index, but cannot cause undefined behavior:
+    /// this is safe code with bounds-checked indexing.
+    pub fn revalidated(
+        m: usize,
+        m0: usize,
+        entry: Option<u32>,
+        levels: &'a [u8],
+        layer0: &'a [u32],
+        upper_offsets: &'a [u32],
+        upper: &'a [u32],
+    ) -> GraphRef<'a> {
+        debug_assert_eq!(layer0.len(), levels.len() * (m0 + 1));
+        let max_level = entry.map_or(0, |e| usize::from(levels[e as usize]));
+        GraphRef {
+            m,
+            m0,
+            entry,
+            max_level,
+            levels,
+            layer0,
+            upper_offsets,
+            upper,
+        }
+    }
+
     /// Full structural check including every link target (O(edges)).
     pub fn check(&self) -> Result<(), InvariantViolation> {
         check_links(self, self.m, self.m0)

@@ -10,6 +10,8 @@ pub struct Growing {
     vectors: AlignedVectors,
     ids: Vec<PointId>,
     payloads: Vec<Option<Vec<u8>>>,
+    /// Parsed payloads, for filter evaluation without reparsing.
+    parsed: Vec<Option<serde_json::Value>>,
     deleted: Vec<bool>,
     live: usize,
     min_seq: u64,
@@ -23,6 +25,7 @@ impl Growing {
             vectors: AlignedVectors::new(dim),
             ids: Vec::new(),
             payloads: Vec::new(),
+            parsed: Vec::new(),
             deleted: Vec::new(),
             live: 0,
             min_seq: u64::MAX,
@@ -37,6 +40,11 @@ impl Growing {
             .push(vector)
             .expect("vector validated before logging");
         self.ids.push(id);
+        self.parsed.push(
+            payload
+                .as_deref()
+                .and_then(|b| serde_json::from_slice(b).ok()),
+        );
         self.payloads.push(payload);
         self.deleted.push(false);
         self.live += 1;
@@ -99,13 +107,23 @@ impl Growing {
         (0..self.len() as u32).filter(|&r| !self.is_deleted(r))
     }
 
-    /// Exact top-k over live rows.
-    pub fn search(&self, dist: &Distance, q: &[f32], k: usize) -> Vec<Neighbor> {
+    /// Exact top-k over live rows matching `filter`.
+    pub fn search(
+        &self,
+        dist: &Distance,
+        q: &[f32],
+        k: usize,
+        filter: Option<&crate::filter::Filter>,
+    ) -> Vec<Neighbor> {
         if self.live == 0 {
             return Vec::new();
         }
-        let filter = |r: u32| !self.deleted[r as usize];
-        let f: Option<&(dyn Fn(u32) -> bool + Sync)> = (self.live < self.len()).then_some(&filter);
+        let pred = |r: u32| {
+            !self.deleted[r as usize]
+                && filter.is_none_or(|f| f.matches(self.parsed[r as usize].as_ref()))
+        };
+        let f: Option<&(dyn Fn(u32) -> bool + Sync)> =
+            (self.live < self.len() || filter.is_some()).then_some(&pred);
         exact_top_k(dist, &self.vectors, q, k, f)
     }
 }

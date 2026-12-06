@@ -51,6 +51,24 @@ enum Cmd {
     },
     /// HNSW recall/QPS sweep over ef_search on a synthetic or fvecs dataset.
     Ann(AnnArgs),
+    /// Filtered search through the engine across selectivities, indexed and not.
+    Filtered {
+        /// Points.
+        #[arg(long, default_value_t = 100_000)]
+        n: usize,
+        /// Dimension.
+        #[arg(long, default_value_t = 64)]
+        dim: usize,
+        /// Queries per filter.
+        #[arg(long, default_value_t = 300)]
+        queries: usize,
+        /// Rows per sealed segment.
+        #[arg(long, default_value_t = 50_000)]
+        seal_threshold: usize,
+        /// Data directory (default: a temporary directory).
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
+    },
 }
 
 #[derive(clap::Args)]
@@ -170,6 +188,15 @@ fn load_dataset(a: &AnnArgs) -> Result<vexa_bench::ann::Dataset, Box<dyn std::er
         queries,
         ground_truth,
     })
+}
+
+#[derive(Serialize)]
+struct FilteredReport {
+    benchmark: &'static str,
+    host: env::HostInfo,
+    params: vexa_bench::filtered::FilteredParams,
+    build: vexa_bench::filtered::FilteredBuild,
+    results: Vec<vexa_bench::filtered::FilteredPoint>,
 }
 
 #[derive(Serialize)]
@@ -332,6 +359,85 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 sweep,
             };
             report::write_result(&cli.out, &name, &rep, &md)?;
+        }
+        Cmd::Filtered {
+            n,
+            dim,
+            queries,
+            seal_threshold,
+            data_dir,
+        } => {
+            use vexa_bench::filtered;
+            let params = filtered::FilteredParams {
+                n,
+                dim,
+                queries,
+                k: 10,
+                ef: 64,
+                seal_threshold,
+                thresholds: vec![1, 10, 100, 500, 1000],
+            };
+            let tmp = tempfile::tempdir()?;
+            let dir = data_dir.unwrap_or_else(|| tmp.path().to_path_buf());
+            let host = env::host_info(&cli.root);
+            eprintln!("loading {n} x {dim} into {}", dir.display());
+            let (build, results) = filtered::run(&params, &dir);
+            let mut md = format!(
+                "# Filtered search\n\n{n} points x {dim} dims (synthetic clustered), {} sealed \
+                 segments (loaded and sealed in {:.1}s), {queries} queries per filter, k=10, \
+                 ef=64, one thread pinned. Field `b` has a numeric index, `u` holds the same \
+                 values unindexed; buckets are hashed, so the filter is independent of the \
+                 clusters. Recall is against exact filtered search. CPU: {}. commit {}.\n\n",
+                build.segments,
+                build.load_seconds,
+                host.cpu,
+                host.git_commit.as_deref().unwrap_or("unknown"),
+            );
+            let rows: Vec<Vec<String>> = results
+                .iter()
+                .map(|r| {
+                    vec![
+                        r.filter.clone(),
+                        if r.indexed { "yes" } else { "no" }.into(),
+                        format!("{:.3}", r.selectivity),
+                        format!("{:.4}", r.recall_at_k),
+                        format!("{:.0}", r.qps_1t),
+                        format!("{:.0}", r.p50_us),
+                        format!("{:.0}", r.p99_us),
+                        format!("{:.0}", r.mean_distance_computations),
+                        r.strategies
+                            .iter()
+                            .map(|(k, v)| format!("{k}:{v}"))
+                            .collect::<Vec<_>>()
+                            .join(" "),
+                        r.fallbacks.to_string(),
+                    ]
+                })
+                .collect();
+            md.push_str(&report::table(
+                &[
+                    "filter",
+                    "indexed",
+                    "selectivity",
+                    "recall@10",
+                    "QPS 1t",
+                    "p50 us",
+                    "p99 us",
+                    "dist/query",
+                    "plans (per segment)",
+                    "fallbacks",
+                ],
+                &rows,
+            ));
+            print!("{md}");
+            let rep = FilteredReport {
+                benchmark: "filtered",
+                host,
+                params,
+                build,
+                results,
+            };
+            report::write_result(&cli.out, &format!("filtered-{n}x{dim}"), &rep, &md)?;
         }
         Cmd::GroundTruth {
             base,

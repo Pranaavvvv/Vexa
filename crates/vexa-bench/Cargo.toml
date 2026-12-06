@@ -10,14 +10,14 @@ publish.workspace = true
 [dependencies]
 vexa-core.workspace = true
 vexa-index.workspace = true
+vexa-engine.workspace = true
+vexa-storage.workspace = true
+tempfile.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true
 hdrhistogram.workspace = true
 rayon.workspace = true
-
-[dev-dependencies]
-tempfile.workspace = true
 
 [lints]
 workspace = true

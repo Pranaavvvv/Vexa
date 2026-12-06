@@ -20,6 +20,32 @@ and Miri. Each entry: symptom, root cause, fix, and the test that now guards it.
 - **Guarded by:** `wal::tests::header_only_and_torn_header` (both cases), and the crash sweeps
   in `crates/vexa-sim/tests/crash.rs`.
 
+## B002: Every search on a sealed segment re-validated the whole graph (found in M5 by the filtered-search benchmark)
+
+- **Symptom:** the first `vexa-bench filtered` run (100k x 64, two sealed segments) took
+  1.27 ms median for a filter matching 0.1% of points through an index, although the plan
+  computed only 112 distances; filters matching every point took about 2.5 ms. (Numbers from
+  the console output of that run; its result file was overwritten by later runs.)
+- **Root cause:** `Segment::graph()` built its zero-copy `GraphRef` with the validating
+  constructor, which walks every node's level and every layer-0 neighbour count:
+  O(nodes x M0) per call, and each segment search called it twice. The M2 and M3 benchmarks
+  searched the in-memory graph, so they never exercised this path.
+- **Fix:** the graph is validated once when the segment is opened; `graph()` rebuilds the view
+  with `GraphRef::revalidated` in O(1) (safe code; malformed input could only panic). The same
+  query now takes about 22 us median (`bench/results/filtered-100000x64.md`).
+- **Guarded by:** the filtered benchmark (no automated timing test: timing assertions are flaky
+  on a shared machine).
+
+## B003: A no-op catalog call was not a durability barrier (found in M5 by the crash simulator)
+
+- **Symptom:** the `Never`-policy crash sweep failed at seed 1, crash point 68: after
+  recovery, writes acknowledged before a `create_index` call were missing.
+- **Root cause:** `create_index` on an already-indexed field returned before logging, so it
+  skipped the fsync that every other catalog call performs. The model (and the documented
+  contract) treated every successful catalog call as making earlier writes durable.
+- **Fix:** catalog calls that change nothing still fsync the log and apply pending writes.
+- **Guarded by:** the crash sweeps (`CreateIndex` is now part of the workload).
+
 <!-- Template
 ## B001: <short title> (found in Mnn by <test / tool>)
 - **Symptom:**

@@ -13,7 +13,8 @@ use vexa_engine::manifest::Manifest;
 use vexa_engine::segment::parse_segment_file_name;
 use vexa_engine::tombstones;
 use vexa_engine::{
-    CollectionConfig, Database, DbOptions, FsyncPolicy, Metric, Point, PointId, SearchRequest,
+    CollectionConfig, Database, DbOptions, Filter, FsyncPolicy, IndexKind, Metric, Point, PointId,
+    SearchRequest,
 };
 use vexa_sim::SimFs;
 use vexa_storage::Fs;
@@ -29,6 +30,7 @@ enum Action {
     Delete(&'static str, Vec<PointId>),
     Checkpoint,
     Flush,
+    CreateIndex(&'static str),
 }
 
 type Coll = BTreeMap<PointId, (Vec<f32>, Option<Value>)>;
@@ -57,7 +59,7 @@ impl Model {
                     c.remove(id);
                 }
             }
-            Action::Checkpoint | Action::Flush => {}
+            Action::Checkpoint | Action::Flush | Action::CreateIndex(_) => {}
         }
     }
 
@@ -65,7 +67,11 @@ impl Model {
     fn is_sync_point(a: &Action) -> bool {
         matches!(
             a,
-            Action::Create(_) | Action::Drop(_) | Action::Checkpoint | Action::Flush
+            Action::Create(_)
+                | Action::Drop(_)
+                | Action::Checkpoint
+                | Action::Flush
+                | Action::CreateIndex(_)
         )
     }
 }
@@ -117,7 +123,7 @@ fn workload(seed: u64, len: usize) -> Vec<Action> {
         } else if r < 95 {
             Action::Drop(name)
         } else {
-            continue;
+            Action::CreateIndex(name)
         };
         model.apply(&a);
         out.push(a);
@@ -144,6 +150,7 @@ fn exec(db: &Database, a: &Action) -> Result<(), vexa_engine::EngineError> {
         Action::Delete(n, ids) => db.delete(n, ids.clone()).map(|_| ()),
         Action::Checkpoint => db.checkpoint(),
         Action::Flush => db.flush(),
+        Action::CreateIndex(n) => db.create_index(n, "n", IndexKind::Numeric),
     }
 }
 
@@ -212,6 +219,23 @@ fn check_search(db: &Database, m: &Model) {
             got, want,
             "search over {name} returns exactly the live points"
         );
+
+        // Filtered (indexed once CreateIndex ran): exactly the live points that match.
+        let f = Filter::parse("n < 500").unwrap();
+        let want: BTreeSet<PointId> = c
+            .iter()
+            .filter(|(_, (_, p))| f.matches(p.as_ref()))
+            .map(|(id, _)| id.clone())
+            .collect();
+        let mut req = SearchRequest::new(vec![0.1; DIM], c.len()).with_filter(f);
+        req.ef = Some(256);
+        let got: BTreeSet<PointId> = db
+            .search(name, &req)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.id)
+            .collect();
+        assert_eq!(got, want, "filtered search over {name}");
     }
 }
 

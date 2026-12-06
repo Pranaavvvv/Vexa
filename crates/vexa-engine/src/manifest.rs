@@ -2,14 +2,16 @@
 //!
 //! File `MANIFEST` (little-endian): magic `VEXAMAN\0`, version u32, generation u64, seq u64,
 //! next segment id u64, next collection id u64, collection count u32, then per collection: id
-//! u64, name (u32 length + UTF-8), config, persisted_upto u64, segment count u32, and per
-//! segment: id u64, rows u64, deleted u64. A CRC32C u32 of everything before it ends the file.
+//! u64, name (u32 length + UTF-8), config, persisted_upto u64, segment count u32, per
+//! segment: id u64, rows u64, deleted u64, then index count u32, per index: field (u32 length +
+//! UTF-8), kind u8. A CRC32C u32 of everything before it ends the file.
 //!
 //! `seq`: every catalog operation (create, drop) with a sequence number `<= seq` is reflected.
 //! `persisted_upto`: every data operation on the collection with a sequence number `<=` it is
 //! in the collection's segments and tombstone files.
 
 use crate::options::{CollectionConfig, MAX_NAME_LEN};
+use crate::payload_index::IndexKind;
 use std::path::Path;
 use vexa_storage::checksum::crc32c;
 use vexa_storage::codec::{DecodeError, Decoder, Encoder};
@@ -20,8 +22,8 @@ use vexa_storage::{Fs, StorageError, StorageResult};
 pub const FILE_NAME: &str = "MANIFEST";
 /// Magic.
 pub const MAGIC: [u8; 8] = *b"VEXAMAN\0";
-/// Format version.
-pub const VERSION: u32 = 1;
+/// Format version (2: payload indexes).
+pub const VERSION: u32 = 2;
 
 /// A segment referenced by the manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +50,8 @@ pub struct CollectionEntry {
     pub persisted_upto: u64,
     /// Segments, oldest first.
     pub segments: Vec<SegmentEntry>,
+    /// Indexed payload fields.
+    pub indexes: Vec<(String, IndexKind)>,
 }
 
 /// The manifest contents.
@@ -107,6 +111,10 @@ impl Manifest {
             for s in &c.segments {
                 e.u64(s.id).u64(s.rows).u64(s.deleted);
             }
+            e.u32(c.indexes.len() as u32);
+            for (f, k) in &c.indexes {
+                e.str(f).u8(k.code());
+            }
         }
         let mut b = e.finish();
         let crc = crc32c(&b);
@@ -151,12 +159,21 @@ impl Manifest {
                     deleted: d.u64().map_err(de)?,
                 });
             }
+            let ni = d.u32().map_err(de)?;
+            let mut indexes = Vec::new();
+            for _ in 0..ni {
+                let f = d.str(crate::filter::MAX_FIELD_LEN).map_err(de)?.to_owned();
+                let k = d.u8().map_err(de)?;
+                let k = IndexKind::from_code(k).ok_or(format!("unknown index kind {k}"))?;
+                indexes.push((f, k));
+            }
             m.collections.push(CollectionEntry {
                 id,
                 name,
                 config,
                 persisted_upto,
                 segments,
+                indexes,
             });
         }
         d.finish().map_err(de)?;
@@ -231,6 +248,7 @@ mod tests {
                         deleted: 0,
                     },
                 ],
+                indexes: vec![("lang".into(), IndexKind::Keyword)],
             }],
         };
         let b = m.encode();

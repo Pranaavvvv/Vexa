@@ -923,7 +923,9 @@ dependencies = [
  "serde_json",
  "tempfile",
  "vexa-core",
+ "vexa-engine",
  "vexa-index",
+ "vexa-storage",
 ]
 
 [[package]]
@@ -953,6 +955,7 @@ dependencies = [
  "bytemuck",
  "proptest",
  "rayon",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror",

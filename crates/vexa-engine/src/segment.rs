@@ -410,6 +410,26 @@ impl Segment {
             .map_err(|e| StorageError::corrupt(self.path(), e.to_string()))
     }
 
+    /// The graph sections as slices (cheap casts), or `None` without a graph.
+    #[allow(clippy::type_complexity)]
+    fn graph_parts(&self) -> StorageResult<Option<(&[u8], &[u32], &[u32], &[u32])>> {
+        if self.meta.graph.is_none() {
+            return Ok(None);
+        }
+        let p = self.path();
+        let sec = |k: u32| {
+            self.file
+                .section(k)
+                .ok_or_else(|| StorageError::corrupt(p, format!("missing section {k}")))
+        };
+        Ok(Some((
+            sec(kind::LEVELS)?,
+            cast(p, "layer0", sec(kind::LAYER0)?)?,
+            cast(p, "upper offsets", sec(kind::UPPER_OFFSETS)?)?,
+            cast(p, "upper", sec(kind::UPPER)?)?,
+        )))
+    }
+
     fn try_graph(&self) -> StorageResult<Option<GraphRef<'_>>> {
         let Some(gm) = self.meta.graph else {
             return Ok(None);
@@ -445,9 +465,19 @@ impl Segment {
         self.try_vectors().expect("validated at open")
     }
 
-    /// The graph, borrowed from the mapped file.
+    /// The graph, borrowed from the mapped file. O(1): the structure was validated at open.
     pub fn graph(&self) -> Option<GraphRef<'_>> {
-        self.try_graph().expect("validated at open")
+        let gm = self.meta.graph?;
+        let (levels, layer0, offsets, upper) = self.graph_parts().expect("validated at open")?;
+        Some(GraphRef::revalidated(
+            gm.params.m,
+            gm.params.m0,
+            gm.entry,
+            levels,
+            layer0,
+            offsets,
+            upper,
+        ))
     }
 
     /// External id of an internal id, or why it cannot be decoded.

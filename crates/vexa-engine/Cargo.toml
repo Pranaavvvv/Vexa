@@ -13,6 +13,7 @@ vexa-index.workspace = true
 vexa-storage.workspace = true
 bytemuck.workspace = true
 thiserror.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 rayon.workspace = true
 

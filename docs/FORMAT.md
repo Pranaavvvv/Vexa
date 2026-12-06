@@ -111,6 +111,7 @@ Engine ops (`vexa-engine::ops`), all little-endian:
 | 2 | drop collection | id u64 |
 | 3 | upsert | collection u64, dim u32, n u32, then n x (point id, dim x f32, payload tag u8 [+ u32 len + JSON]) |
 | 4 | delete | collection u64, n u32, then n point ids |
+| 5 | create payload index | collection u64, field (u32 len + UTF-8), kind u8 (1 keyword, 2 numeric, 3 bool) |
 
 Config: dim u32, metric u8, M u32, M0 u32, ef_construction u32, seed u64, flags u8 (bit 0
 shuffle insert, bit 1 extend candidates, bit 2 keep pruned), ef_search u32. Point id: as in the
@@ -120,12 +121,13 @@ bit-exact.
 ## Manifest `MANIFEST` (`vexa-engine::manifest`)
 
 Replaced only by `write_atomic` (write `MANIFEST.tmp`, fsync, rename, fsync the directory).
-Magic `VEXAMAN\0`, version u32, generation u64, seq u64, next segment id u64, next collection id
-u64, collection count u32, then per collection: id u64, name, config, persisted_upto u64,
-segment count u32, per segment: id u64, rows u64, deleted u64. CRC32C u32 of all preceding
-bytes last.
+Magic `VEXAMAN\0`, version u32 (= 2), generation u64, seq u64, next segment id u64, next
+collection id u64, collection count u32, then per collection: id u64, name, config,
+persisted_upto u64, segment count u32, per segment: id u64, rows u64, deleted u64, then index
+count u32, per index: field (u32 len + UTF-8), kind u8. CRC32C u32 of all preceding bytes last.
+Version 1 (M4, no indexes) was never released and is not readable.
 
-- `seq`: every catalog op (create, drop) with sequence `<= seq` is reflected.
+- `seq`: every catalog op (create, drop, create index) with sequence `<= seq` is reflected.
 - `persisted_upto`: every data op on that collection with sequence `<=` it is reflected in its
   segment and tombstone files.
 - WAL replay starts after `min(seq, min(persisted_upto))`; files wholly below it are deleted.

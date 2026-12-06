@@ -7,6 +7,7 @@
 
 pub mod ann;
 pub mod env;
+pub mod filtered;
 pub mod io;
 pub mod kernels;
 pub mod report;

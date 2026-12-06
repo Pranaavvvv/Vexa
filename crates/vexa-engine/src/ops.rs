@@ -1,6 +1,7 @@
 //! Write-ahead log operations and their encoding.
 
 use crate::options::CollectionConfig;
+use crate::payload_index::IndexKind;
 use crate::segment::{decode_point_id, encode_point_id};
 use vexa_core::PointId;
 use vexa_storage::codec::{DecodeError, Decoder, Encoder};
@@ -15,6 +16,8 @@ pub mod code {
     pub const UPSERT: u8 = 3;
     /// Delete a batch of ids.
     pub const DELETE: u8 = 4;
+    /// Create a payload index.
+    pub const CREATE_INDEX: u8 = 5;
 }
 
 /// A point after validation: the vector is prepared for the metric (normalized for cosine) and
@@ -60,6 +63,15 @@ pub enum Op {
         /// Ids.
         ids: Vec<PointId>,
     },
+    /// Index a payload field.
+    CreateIndex {
+        /// Collection id.
+        collection: u64,
+        /// Field path.
+        field: String,
+        /// Index kind.
+        kind: IndexKind,
+    },
 }
 
 fn de(e: DecodeError) -> String {
@@ -74,12 +86,16 @@ impl Op {
             Op::Drop { .. } => code::DROP,
             Op::Upsert { .. } => code::UPSERT,
             Op::Delete { .. } => code::DELETE,
+            Op::CreateIndex { .. } => code::CREATE_INDEX,
         }
     }
 
-    /// True for create and drop.
+    /// True for ops recorded in the manifest's catalog (create, drop, create index).
     pub fn is_catalog(&self) -> bool {
-        matches!(self, Op::Create { .. } | Op::Drop { .. })
+        matches!(
+            self,
+            Op::Create { .. } | Op::Drop { .. } | Op::CreateIndex { .. }
+        )
     }
 
     /// Encodes the record payload.
@@ -117,6 +133,13 @@ impl Op {
                 for id in ids {
                     encode_point_id(&mut e, id);
                 }
+            }
+            Op::CreateIndex {
+                collection,
+                field,
+                kind,
+            } => {
+                e.u64(*collection).str(field).u8(kind.code());
             }
         }
         e.finish()
@@ -177,6 +200,20 @@ impl Op {
                     .collect::<Result<Vec<_>, _>>()?;
                 Op::Delete { collection, ids }
             }
+            code::CREATE_INDEX => {
+                let collection = d.u64().map_err(de)?;
+                let field = d.str(crate::filter::MAX_FIELD_LEN).map_err(de)?.to_owned();
+                let k = d.u8().map_err(de)?;
+                let kind = IndexKind::from_code(k).ok_or(format!("unknown index kind {k}"))?;
+                if !crate::filter::valid_field(&field) {
+                    return Err(format!("invalid index field {field:?}"));
+                }
+                Op::CreateIndex {
+                    collection,
+                    field,
+                    kind,
+                }
+            }
             other => return Err(format!("unknown op code {other}")),
         };
         d.finish().map_err(de)?;
@@ -216,6 +253,11 @@ mod tests {
             Op::Delete {
                 collection: 7,
                 ids: vec![PointId::Num(1), PointId::Str("x".into())],
+            },
+            Op::CreateIndex {
+                collection: 7,
+                field: "meta.lang".into(),
+                kind: IndexKind::Keyword,
             },
         ];
         for op in ops {
