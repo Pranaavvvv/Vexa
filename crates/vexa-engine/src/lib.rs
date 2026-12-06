@@ -1,15 +1,11 @@
-//! Collections, upsert/delete/search, payloads, filters, planner, background workers.
-//!
-//! Part of Vexa; see the repository `docs/DESIGN.md`.
+//! The Vexa database engine: collections, segments, the write path and recovery, filtered
+//! search with a query planner, background sealing and compaction.
 #![forbid(unsafe_code)]
+
+pub mod error;
+pub mod segment;
+
+pub use error::{EngineError, EngineResult};
 
 /// Crate version, for diagnostics and `stats` output.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn version_is_set() {
-        assert!(!super::VERSION.is_empty());
-    }
-}

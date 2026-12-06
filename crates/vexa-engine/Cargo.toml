@@ -11,6 +11,12 @@ publish.workspace = true
 vexa-core.workspace = true
 vexa-index.workspace = true
 vexa-storage.workspace = true
+bytemuck.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

@@ -9,6 +9,8 @@ publish.workspace = true
 
 [dependencies]
 vexa-engine.workspace = true
+vexa-storage.workspace = true
+clap.workspace = true
 
 [lints]
 workspace = true

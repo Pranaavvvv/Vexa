@@ -42,9 +42,12 @@ No number goes here unless it came from a stored file under `bench/results/`.
 - [x] Borrowed `GraphRef` in the on-disk layout; search on it equals search on the in-memory graph
 - [x] First recall vs `ef_search` curve (synthetic 100k x 128; SIFT1M deferred to M11: needs download)
 
-### M3 Storage primitives and segment format
-- [ ] `Fs` trait + `RealFs` + `fsutil`; checksums; segment writer/reader (mmap + in-memory)
-- [ ] Zero-copy HNSW search on mapped graph; `docs/FORMAT.md`; corruption tests; `verify` skeleton
+### M3 Storage primitives and segment format (done)
+- [x] `Fs` trait + `RealFs` + `fsutil`; CRC32C; bounds-checked codec
+- [x] Sectioned container (aligned sections, per-section CRC, trailer written last)
+- [x] Segment writer/reader with mmap (isolated unsafe) and in-memory regions
+- [x] Zero-copy HNSW search on the mapped graph; `docs/FORMAT.md`
+- [x] Exhaustive truncation and byte-flip detection tests; `vexa-cli verify` / `inspect`
 
 ### M4 WAL, manifest, crash-safe engine core
 - [ ] WAL with group commit + fsync policies; manifest protocol; growing segment; seal; recovery

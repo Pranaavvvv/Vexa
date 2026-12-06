@@ -9,6 +9,14 @@ publish.workspace = true
 
 [dependencies]
 vexa-core.workspace = true
+bytemuck.workspace = true
+crc32c.workspace = true
+memmap2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true
