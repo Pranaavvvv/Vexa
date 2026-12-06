@@ -50,5 +50,8 @@ class Vexa:
             body["filter"] = filter
         return self._call("POST", f"/collections/{name}/recommend", body)["hits"]
 
+    def checkpoint(self):
+        return self._call("POST", "/checkpoint")
+
     def info(self, name):
         return self._call("GET", f"/collections/{name}")

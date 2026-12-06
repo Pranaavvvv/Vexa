@@ -9,3 +9,4 @@ flamegraph*.svg
 __pycache__/
 .venv/
 demo/.embedder.json
+/demo/data/

@@ -59,6 +59,24 @@ python load.py      # embeds 68 movie plots and loads them into Vexa
 python app.py       # open http://localhost:8000
 ```
 
+**Bigger dataset (5,000 movies).** The bundled file has 68 movies. For a realistic demo,
+download the [CMU Movie Summary Corpus](http://www.cs.cmu.edu/~ark/personas/) (48 MB, about
+42,000 Wikipedia plot summaries) once and build a 5,000-movie file from it:
+
+```sh
+cd demo
+mkdir data && cd data
+curl -LO http://www.cs.cmu.edu/~ark/personas/data/MovieSummaries.tar.gz
+tar -xzf MovieSummaries.tar.gz && cd ..
+python prepare.py data/MovieSummaries data/movies_large.json --count 5000
+python load.py --file data/movies_large.json      # about 2-3 minutes on a laptop CPU
+python app.py
+```
+
+`prepare.py` keeps the 5,000 highest-grossing movies that have a year, a plot and a known genre.
+`demo/data/` is not committed. The plot summaries come from Wikipedia via the corpus by
+David Bamman, Brendan O'Connor and Noah A. Smith (CMU), released under CC BY-SA.
+
 `load.py` uses the `all-MiniLM-L6-v2` sentence model when `sentence-transformers` is installed
 and the model is already on the machine (it never downloads by itself; see below). Otherwise it
 falls back to a simple built-in word-matching embedder, which works with no dependencies but

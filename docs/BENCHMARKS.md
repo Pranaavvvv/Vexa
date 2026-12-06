@@ -1,12 +1,25 @@
 # Benchmarks
 
-Every number here comes from a result file in `bench/results/`. Each file records the
+Every number here, except the movie-demo section, comes from a result file in `bench/results/`. Each file records the
 machine, Rust version, git commit and parameters it was produced with. All runs were on one
 laptop (Intel i5-1240P, Docker Desktop on Windows / WSL2) with other programs running, so
 treat them as indicative, not as a lab measurement. Rerun any of them with
 `cargo run --release -p vexa-bench -- <name>`.
 
-Data is synthetic (random clustered vectors), not a public dataset such as SIFT or GloVe.
+The benchmark files use synthetic data (random clustered vectors), not a public dataset such as
+SIFT or GloVe. The movie demo uses real text embeddings.
+
+## Movie demo (real embeddings)
+
+5,000 movies from the CMU Movie Summary Corpus, embedded with all-MiniLM-L6-v2 (384 dims),
+sealed into one segment. 200 movies used as queries, k=10:
+
+- recall@10 at the default ef=64: **0.994**, against an exhaustive search (ef=5000, a beam as
+  large as the segment);
+- REST round trip from a Python client on Windows to the server in Docker: median 6.7 ms, p99
+  45 ms. That figure is mostly HTTP and Docker networking, not search time.
+
+This was measured by hand during development (no result file).
 
 ## Distance kernels (`kernels.md`)
 

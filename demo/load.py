@@ -44,7 +44,12 @@ def main():
                    "payload": {"title": m["title"], "year": m["year"], "genre": m["genre"], "plot": m["plot"]}}
                   for m, v in zip(chunk, vectors)]
         db.upsert(COLLECTION, points)
-    print(f"loaded {len(movies)} movies in {time.time() - t:.1f}s; embedder saved for the app")
+    # Seal the points into a segment file with an HNSW graph (otherwise they wait in memory
+    # until 50,000 rows arrive, and are searched by brute force meanwhile).
+    db.checkpoint()
+    info = db.info(COLLECTION)
+    print(f"loaded {len(movies)} movies in {time.time() - t:.1f}s "
+          f"({info['segments']} segment(s), {info['growing_rows']} rows unsealed)")
     # The web app must embed queries the same way.
     json.dump({"embedder": emb.name}, open(".embedder.json", "w"))
 
