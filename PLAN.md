@@ -25,15 +25,15 @@ No number goes here unless it came from a stored file under `bench/results/`.
 - [x] Layering lint: `vexa-core`/`vexa-index` clippy.toml bans fs/net/clock (D003)
 - [x] Quality gate green in container; commit `m0: ...`
 
-### M1 Distance kernels and flat index
-- [ ] `vexa-core`: `Metric` (l2 squared, dot, cosine via normalize-at-insert), error types, totally ordered `f32` wrapper
-- [ ] Kernels: scalar reference, chunked auto-vectorizable, explicit SIMD (AVX2+FMA, NEON; AVX-512 optional) with one-time runtime dispatch
-- [ ] 64-byte aligned row storage helper (padded dimension)
-- [ ] Differential proptests SIMD vs scalar (dims 1..=2048, zeros, denormals, large magnitudes), documented tolerance
-- [ ] `vexa-index::flat`: exact top-k with bounded max-heap, rayon for large scans
-- [ ] `vexa-bench`: fvecs/ivecs/bvecs readers, synthetic generators (uniform, clustered Gaussian), seeded
-- [ ] Criterion benches for dims 96/128/384/768/1536; scalar vs SIMD speedup stored in `bench/results/`
-- [ ] Miri on scalar/dispatch paths where supported; `docs/M01-kernels.md`; commit
+### M1 Distance kernels and flat index (done)
+- [x] `vexa-core`: `Metric` (l2 squared, dot, cosine via normalize-at-insert), error types, totally ordered `f32` wrapper
+- [x] Kernels: scalar reference, chunked auto-vectorizable, explicit SIMD (AVX2+FMA, NEON) with one-time runtime dispatch (AVX-512: not done, see below)
+- [x] 64-byte aligned row storage helper (padded dimension)
+- [x] Differential proptests SIMD vs scalar (dims 1..=2048, zeros, denormals, large magnitudes), documented tolerance
+- [x] `vexa-index::flat`: exact top-k with bounded max-heap, rayon for large scans
+- [x] `vexa-bench`: fvecs/ivecs/bvecs readers, synthetic generators (uniform, clustered Gaussian), seeded
+- [x] Criterion benches for dims 96/128/384/768/1536; scalar vs SIMD speedup stored in `bench/results/`
+- [x] Miri on scalar/dispatch paths where supported; `docs/M01-kernels.md`; commit
 
 ### M2 HNSW in memory (sequential)
 - [ ] Insert/search per Malkov & Yashunin with heuristic neighbour selection, seeded levels
@@ -84,7 +84,13 @@ No number goes here unless it came from a stored file under `bench/results/`.
 ## Measured results
 
 - M0: no performance-relevant code; nothing measured.
+- M1 (`bench/results/kernels.json`, i5-1240P in Docker/WSL2, one pinned CPU): AVX2+FMA vs scalar
+  reference, cache-hot rows: 4.7x-5.7x at dim 96, 6.6x-8.0x at 128, ~9.8x at 384, ~10.9x at 768,
+  11.7x-12.2x at 1536; streaming a 16 MiB pool: 2.3x-3.6x (memory bound). Final numbers are
+  re-measured on a quiet machine in M11.
 
 ## Not done
 
 - CI workflows have not run yet: nothing is pushed (rule 7). They run on the first push.
+- AVX-512 kernels (optional): the development CPU has no AVX-512, so they could not be tested or
+  measured.

@@ -61,3 +61,75 @@ Each entry: decision, alternatives considered, and why. Numbered in the order ma
 - **Decision:** MIT.
 - **Why:** Simple and permissive for a portfolio project. Easy to change while there are no
   outside contributors.
+
+## D007: Distances are "smaller is closer"; validation rejects NaN/inf; total order in heaps
+
+- **Decision:** Internally every metric is a distance: squared L2, `-dot`, and `1 - dot` on
+  normalized vectors for cosine. User-facing scores are derived (`Metric::score`). Every vector
+  is validated (dimension, finite components) at insert and query time. Heaps order with
+  `f32::total_cmp` through `OrdF32`, with ties broken by id.
+- **Alternatives:** per-metric comparison direction; `partial_cmp().unwrap()`.
+- **Why:** One direction means one heap type and one search routine. Rejecting non-finite input
+  at the boundary means NaN can't reach a distance in the first place; the total order makes a
+  NaN that slipped through harmless instead of a panic. Id tie-breaks make results deterministic,
+  which the parallel-vs-sequential flat scan test depends on.
+
+## D008: Kernel layers, dispatch and tolerance
+
+- **Decision:** Three layers: `scalar` (reference, one accumulator), `autovec` (8 accumulators
+  in fixed chunks, vectorized by the compiler for the baseline target), and explicit SIMD
+  (`avx2-fma` with 4×8-wide accumulators; `neon` with 4×4-wide). The best set is chosen once
+  (`OnceLock`) and stored as function pointers inside `Distance`. AVX-512 is not implemented (see
+  "Not done" in PLAN.md). The differential test tolerance is `2(n+2)·ε·Σ|terms|` (computed in
+  f64) plus `f32::MIN_POSITIVE`: the standard bound for two summation orders of the same terms.
+- **Alternatives:** `std::simd` (still unstable); a SIMD crate such as `pulp` or `wide`;
+  per-call feature detection; a fixed absolute/relative tolerance.
+- **Why:** Hand-written intrinsics are part of the project's point and keep the unsafe surface
+  small and reviewable. A runtime-detected function pointer lets one binary use AVX2 where
+  available without compiling the whole crate for AVX2 (which would crash on older CPUs). A
+  tolerance derived from floating-point error analysis neither hides real bugs (as a loose
+  constant would) nor flakes on large dimensions (as a tight constant would).
+
+## D009: Row layout: 64-byte aligned, stride padded to 16 floats
+
+- **Decision:** `AlignedVectors` stores rows with a stride of `ceil(dim/16)*16` floats in a
+  buffer of 64-byte aligned lines (`bytemuck`, no unsafe). Kernels read only `dim` floats.
+- **Alternatives:** tight packing (`dim` stride); padding queries too and running kernels over
+  the padded length.
+- **Why:** Aligned row starts mean aligned loads and no row straddling an extra cache line. The
+  same layout is used on disk, so mmap'd segments are searched without copying. Padding costs
+  nothing for common dimensions (96, 128, 384, 768, 1536 are multiples of 16); for GloVe-100 it
+  costs 12%. Using only `dim` floats avoids allocating a padded copy of every query.
+
+## D010: Deterministic RNG and synthetic data live in `vexa-core`
+
+- **Decision:** `SeededRng` wraps `rand_chacha::ChaCha8Rng` (only `rand_core` traits, no `rand`
+  dependency). Uniform and clustered-Gaussian generators are in `vexa_core::synth`.
+- **Why:** Index tests (in `vexa-index`, which may not depend on the bench crate) need data, and
+  generating numbers is pure computation. ChaCha8 gives the same stream on every platform, so a
+  failing seed reproduces anywhere.
+
+## D011: Benchmark method for kernels
+
+- **Decision:** `vexa-bench kernels` reports a *hot* pool (32 rows, L1/L2 resident: compute
+  bound) and a *cold* pool (16 MiB: streaming). Kernel sets are interleaved within each round of
+  31 timed passes; median reported; the run is pinned to one CPU with `taskset`.
+- **Why:** The first, naive version (one kernel set at a time, one cold pool, unpinned) produced
+  incoherent numbers (SIMD measured *slower* than scalar at dim 128) on this hybrid P/E-core CPU
+  inside a VM. Interleaving cancels drift; pinning avoids migrations between core types; two
+  pools separate "how fast is the kernel" from "how fast is memory", which matter for different
+  questions (graph search touches scattered rows that are often cached; flat scans stream).
+
+## Dependencies added in M1
+
+| Crate | Version | Used for |
+|---|---|---|
+| `bytemuck` | 1.25 | safe casts between aligned lines and `f32` slices |
+| `rand_chacha` | 0.10 | seeded ChaCha8 RNG |
+| `thiserror` | 2.0 | error enums |
+| `rayon` | 1.12 | parallel flat scans |
+| `serde`, `serde_json` | 1.0 | benchmark result files |
+| `clap` | 4.6 | `vexa-bench` arguments |
+| `proptest` (dev) | 1.12 | differential property tests |
+| `criterion` (dev) | 0.8 | local kernel benchmarks |
+| `tempfile` (dev) | 3.27 | I/O tests |

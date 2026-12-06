@@ -1,15 +1,14 @@
-//! Dataset loaders, recall measurement and benchmark harness.
+//! Benchmark harness for Vexa: dataset readers (`fvecs`/`ivecs`/`bvecs`), host metadata for
+//! result files, and the measurement routines behind the `vexa-bench` binary.
 //!
-//! Part of Vexa; see the repository `docs/DESIGN.md`.
+//! Every result file written by this crate records the hardware, OS, Rust version, git commit and
+//! parameters it was produced with (engineering rule 5).
 #![forbid(unsafe_code)]
+
+pub mod env;
+pub mod io;
+pub mod kernels;
+pub mod report;
 
 /// Crate version, for diagnostics and `stats` output.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn version_is_set() {
-        assert!(!super::VERSION.is_empty());
-    }
-}

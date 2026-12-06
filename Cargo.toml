@@ -15,6 +15,18 @@ vexa-index = { path = "crates/vexa-index" }
 vexa-storage = { path = "crates/vexa-storage" }
 vexa-engine = { path = "crates/vexa-engine" }
 
+# Third-party (versions checked with `cargo search` when added; see DECISIONS).
+bytemuck = { version = "1.25", features = ["derive"] }
+rand_chacha = { version = "0.10", default-features = false }
+rayon = "1.12"
+thiserror = "2.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+clap = { version = "4.6", features = ["derive"] }
+tempfile = "3.27"
+proptest = "1.12"
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
+
 # Unsafe policy (D002): `deny` workspace-wide so that exactly two modules
 # (`vexa-core::simd`, `vexa-storage::mmap`) can opt in with a module-level
 # `#[allow(unsafe_code)]`. Every other crate root additionally declares
@@ -38,6 +50,10 @@ cast_lossless = "warn"
 
 [workspace.lints.rustdoc]
 broken_intra_doc_links = "deny"
+
+# Tests run recall checks over 10k+ vectors; unoptimized code makes them needlessly slow.
+[profile.test]
+opt-level = 2
 
 [profile.release]
 debug = "line-tables-only"   # symbols for flamegraphs (M10)
