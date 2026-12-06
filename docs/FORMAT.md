@@ -47,6 +47,8 @@ A sectioned file with `file_kind = 1`. Internal ids are row numbers `0..count`.
 | 6 | UPPER | u32 slots; node `i`'s slots for level `l ≥ 1` start at `UPPER_OFFSETS[i] + (l - 1) * (M + 1)`, same count-then-ids format |
 | 7 | ID_OFFSETS | `count + 1` u64 offsets into ID_DATA (monotone, first 0, last = ID_DATA length) |
 | 8 | ID_DATA | one encoded point id per row: tag u8 (0 = u64, 1 = string), then `u64`, or `u32` length + UTF-8 (1 to 256 bytes) |
+| 9 | PAYLOAD_OFFSETS | `count + 1` u64 offsets into PAYLOAD_DATA (strictly increasing: every row has at least its tag byte) |
+| 10 | PAYLOAD_DATA | per row: tag u8 (0 = no payload, 1 = payload), then the payload's JSON bytes |
 
 Sections 3 to 6 are present only when the segment has a graph. Later milestones add payload
 (M5), payload index (M5) and SQ8 (M7) sections; readers reject unknown *required* sections by
@@ -83,3 +85,62 @@ Publishing: the writer creates `seg-<id>.vxs.tmp`, writes and fsyncs it, renames
 `seg-<id>.vxs` and fsyncs the directory. A segment file becomes part of the database only
 when the manifest (M4) references it; unreferenced segment files and `.tmp` files are removed at
 recovery.
+
+## Write-ahead log `wal-<first_seq:016x>.log` (`vexa-storage::wal`)
+
+Header (16 bytes): magic `VEXAWAL\0`, version u32, reserved u32 (zero). Then records:
+
+| Field | Type | Notes |
+|---|---|---|
+| len | u32 | bytes of `seq`, `op` and payload |
+| crc | u32 | CRC32C of `len`, `seq`, `op` and payload |
+| seq | u64 | strictly increasing across all files |
+| op | u8 | engine op code (below) |
+| payload | `len - 9` bytes | engine encoding (below) |
+
+A file's name is the sequence number of its first record. Files roll at `wal_roll_bytes` (the
+old file is fsynced first) and at every checkpoint. Recovery reads files in order: an invalid
+or short record in the **last** file is a torn tail and is truncated away; anywhere else it is
+corruption and opening fails.
+
+Engine ops (`vexa-engine::ops`), all little-endian:
+
+| Code | Op | Payload |
+|---|---|---|
+| 1 | create collection | id u64, name (u32 len + UTF-8), config |
+| 2 | drop collection | id u64 |
+| 3 | upsert | collection u64, dim u32, n u32, then n x (point id, dim x f32, payload tag u8 [+ u32 len + JSON]) |
+| 4 | delete | collection u64, n u32, then n point ids |
+
+Config: dim u32, metric u8, M u32, M0 u32, ef_construction u32, seed u64, flags u8 (bit 0
+shuffle insert, bit 1 extend candidates, bit 2 keep pruned), ef_search u32. Point id: as in the
+segment id table. Vectors are logged already prepared (normalized for cosine), so replay is
+bit-exact.
+
+## Manifest `MANIFEST` (`vexa-engine::manifest`)
+
+Replaced only by `write_atomic` (write `MANIFEST.tmp`, fsync, rename, fsync the directory).
+Magic `VEXAMAN\0`, version u32, generation u64, seq u64, next segment id u64, next collection id
+u64, collection count u32, then per collection: id u64, name, config, persisted_upto u64,
+segment count u32, per segment: id u64, rows u64, deleted u64. CRC32C u32 of all preceding
+bytes last.
+
+- `seq`: every catalog op (create, drop) with sequence `<= seq` is reflected.
+- `persisted_upto`: every data op on that collection with sequence `<=` it is reflected in its
+  segment and tombstone files.
+- WAL replay starts after `min(seq, min(persisted_upto))`; files wholly below it are deleted.
+
+## Tombstones `seg-<id:016x>.del` (`vexa-engine::tombstones`)
+
+Magic `VEXADEL\0`, version u32, segment id u64, rows u64, deleted count u64,
+`ceil(rows / 64)` u64 bitset words (bit `r % 64` of word `r / 64` set: row `r` deleted),
+CRC32C u32. Written with `write_atomic` before the manifest that counts them, so the file may
+be ahead of the manifest's `deleted` (the extra deletions are also in the WAL and replay is
+idempotent) but never behind; behind is reported as corruption. Bits past the last row must be
+zero. A missing file means no deletions.
+
+## Directory
+
+All files live in one directory: `MANIFEST`, `wal-*.log`, `seg-*.vxs`, `seg-*.del`. At open,
+`*.tmp` files and segment or tombstone files the manifest does not reference are removed: they
+are leftovers of a checkpoint or drop that did not finish.

@@ -7,6 +7,7 @@ struct Built {
     vectors: AlignedVectors,
     graph: HnswGraph,
     ids: Vec<PointId>,
+    payloads: Vec<Option<Vec<u8>>>,
     dist: Distance,
 }
 
@@ -27,10 +28,14 @@ fn build(n: usize, dim: usize, metric: Metric) -> Built {
             }
         })
         .collect();
+    let payloads = (0..n)
+        .map(|i| (i % 2 == 0).then(|| format!("{{\"i\":{i}}}").into_bytes()))
+        .collect();
     Built {
         vectors,
         graph,
         ids,
+        payloads,
         dist,
     }
 }
@@ -45,6 +50,7 @@ fn write(dir: &Path, b: &Built, with_graph: bool) -> std::path::PathBuf {
         vectors: &b.vectors,
         graph: with_graph.then_some(&b.graph),
         ids: &b.ids,
+        payloads: &b.payloads,
     };
     write_segment(&RealFs, &path, &data).unwrap();
     path
@@ -64,6 +70,7 @@ fn round_trip_mmap_and_in_memory_search_equal() {
     for i in [0u32, 1, 2, 3, 1999] {
         assert_eq!(seg.point_id(i), b.ids[i as usize]);
         assert_eq!(seg.vectors().row(i), b.vectors.row(i));
+        assert_eq!(seg.payload(i), b.payloads[i as usize].as_deref());
     }
     // same file through an in-memory region (the simulator's path)
     let bytes = std::fs::read(&path).unwrap();
@@ -109,6 +116,7 @@ fn empty_segment() {
         vectors: &vectors,
         graph: Some(&graph),
         ids: &[],
+        payloads: &[],
     };
     write_segment(&RealFs, &path, &data).unwrap();
     let seg = Segment::open(&RealFs, &path, Verify::Full).unwrap();

@@ -167,3 +167,68 @@ Each entry: decision, alternatives considered, and why. Numbered in the order ma
 | `hdrhistogram` | 7.5 | latency percentiles (M2) |
 | `memmap2` | 0.9 | read-only maps of sealed segments (M3) |
 | `crc32c` | 0.6 | section, WAL and manifest checksums (M3) |
+
+## D015: One WAL, global sequence numbers, group commit
+
+- **Decision:** One log for the whole database. Every operation gets a global sequence number
+  under the `wal` mutex, which also holds the catalog that writes are validated against. Under
+  `FsyncPolicy::Always` a writer appends, then takes the `sync` mutex: the first one there
+  fsyncs everything logged so far (outside the `wal` mutex) and applies all covered ops to the
+  in-memory state in sequence order; writers its fsync covered find their sequence already
+  durable and return. A write becomes visible only once it is durable.
+- **Alternatives:** a WAL per collection (more files, more fsyncs, catalog ops need a second
+  log); a dedicated fsync thread with a channel (one more thread and hand-off latency, same
+  batching); applying before the fsync (readers could observe writes that a crash then loses).
+- **Why:** One mutex hand-off gives batching without a thread. Applying in sequence order under
+  `sync` keeps the in-memory state equal to a prefix of the log, which is what the crash tests
+  check. Lock order is always `sync` -> `wal` -> `state`.
+
+## D016: Checkpoint protocol and replay floor
+
+- **Decision:** A checkpoint (seal) holds `sync` and `wal`, fsyncs the log, writes new segment
+  files and changed tombstone files (each durable and renamed into place), then writes the
+  manifest, then installs the new state, starts a new WAL file and deletes WAL files below
+  `min(manifest.seq, min persisted_upto)`. Recovery opens what the manifest references,
+  replays the WAL above that floor (skipping catalog ops `<= seq` and data ops `<=` their
+  collection's `persisted_upto`), deletes unreferenced files, and starts a new WAL file.
+- **Alternatives:** per-segment WAL ranges (the segment's `min_seq`/`max_seq` are kept in the
+  file for diagnostics, but a collection-level watermark is simpler because tombstones change
+  old segments); ARIES-style redo/undo (no in-place updates exist, so redo-only suffices).
+- **Why:** The manifest rename is the single commit point; everything written before it is
+  invisible until it lands and is garbage afterwards if it does not. Replay is idempotent, so a
+  crash anywhere leaves a state that is a prefix of the log.
+
+## D017: I/O errors poison the database
+
+- **Decision:** Any failed append, fsync, segment, tombstone or manifest write marks the
+  database read-only: later writes fail with `unavailable` until it is reopened (which runs
+  recovery). Reads keep working.
+- **Why:** After a failed fsync Linux may drop the dirty pages and report success on a retry
+  ("fsyncgate", PostgreSQL 2018), so retrying can silently lose acknowledged data. After a
+  failed manifest rename the on-disk state is unknown. Reopening re-derives the truth from
+  disk.
+
+## D018: Tombstones in per-segment files, ahead of the manifest
+
+- **Decision:** Deletes and replacements of sealed points set a bit in an in-memory bitset per
+  segment; checkpoints write changed bitsets to `seg-<id>.del` before the manifest. The
+  manifest stores each segment's deleted count; at open the file must have at least that many.
+- **Alternatives:** bitsets inside the manifest (rewritten in full on every checkpoint, so
+  manifest size grows with deletions); delete records only in the WAL (the floor could never
+  pass a delete of an old segment).
+- **Why:** Segments stay immutable, a checkpoint rewrites only the bitsets that changed, and the
+  ahead-but-never-behind rule makes the crash window between the two writes harmless.
+
+## D019: Synchronous seal and no interval fsync in M4
+
+- **Decision:** In M4 the seal (HNSW build plus file writes) runs on the writer that crosses the
+  threshold, holding the write lock; searches continue. `FsyncPolicy` has `Always` and `Never`;
+  a time-based policy needs a background thread and is deferred to M6 with the other workers.
+- **Why:** Get the durability protocol right and tested before adding concurrency. M6 moves
+  sealing to a background worker (writes continue into a new growing segment) and adds
+  `Interval`.
+
+## Dependencies added in M4
+
+None. (`serde_json` and `rayon` were already workspace dependencies; the engine now uses them
+for payloads.)

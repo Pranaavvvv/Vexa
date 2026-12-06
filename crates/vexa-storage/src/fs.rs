@@ -14,8 +14,17 @@ use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+/// A handle that can fsync a file without exclusive access to its writer (group commit: the
+/// fsync runs while other threads keep appending).
+pub trait SyncHandle: Send + Sync {
+    /// Makes everything written to the file so far durable.
+    fn sync(&self) -> StorageResult<()>;
+}
+
 /// A file open for appending.
 pub trait WritableFile: Send {
+    /// A handle for syncing this file from another thread.
+    fn sync_handle(&self) -> StorageResult<std::sync::Arc<dyn SyncHandle>>;
     /// Appends `buf`.
     fn write_all(&mut self, buf: &[u8]) -> StorageResult<()>;
     /// Makes everything written so far durable.
@@ -64,7 +73,30 @@ struct RealFile {
     len: u64,
 }
 
+struct RealSync {
+    file: File,
+    path: PathBuf,
+}
+
+impl SyncHandle for RealSync {
+    fn sync(&self) -> StorageResult<()> {
+        self.file
+            .sync_data()
+            .map_err(|e| StorageError::io(&self.path, e))
+    }
+}
+
 impl WritableFile for RealFile {
+    fn sync_handle(&self) -> StorageResult<std::sync::Arc<dyn SyncHandle>> {
+        let file = self
+            .file
+            .try_clone()
+            .map_err(|e| StorageError::io(&self.path, e))?;
+        Ok(std::sync::Arc::new(RealSync {
+            file,
+            path: self.path.clone(),
+        }))
+    }
     fn write_all(&mut self, buf: &[u8]) -> StorageResult<()> {
         self.file
             .write_all(buf)
@@ -184,7 +216,7 @@ mod tests {
         let mut f = fs.open_append(&p).unwrap();
         assert_eq!(f.len(), 6);
         f.write_all(b"world").unwrap();
-        f.sync().unwrap();
+        f.sync_handle().unwrap().sync().unwrap();
         assert_eq!(fs.read(&p).unwrap(), b"hello world");
         assert_eq!(fs.map(&p).unwrap().bytes(), b"hello world");
         fs.truncate(&p, 5).unwrap();

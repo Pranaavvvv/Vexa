@@ -8,7 +8,12 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+vexa-storage.workspace = true
+vexa-core.workspace = true
+
+[dev-dependencies]
 vexa-engine.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

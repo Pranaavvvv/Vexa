@@ -1,15 +1,10 @@
-//! Simulated filesystem and deterministic crash simulation.
-//!
-//! Part of Vexa; see the repository `docs/DESIGN.md`.
+//! Deterministic simulation for Vexa: an in-memory filesystem that models what survives a power
+//! failure ([`SimFs`]), and the crash and model-based test harnesses built on it (`tests/`).
 #![forbid(unsafe_code)]
+
+pub mod simfs;
+
+pub use simfs::{CrashReport, SimFs};
 
 /// Crate version, for diagnostics and `stats` output.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn version_is_set() {
-        assert!(!super::VERSION.is_empty());
-    }
-}

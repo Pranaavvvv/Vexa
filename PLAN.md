@@ -49,13 +49,17 @@ No number goes here unless it came from a stored file under `bench/results/`.
 - [x] Zero-copy HNSW search on the mapped graph; `docs/FORMAT.md`
 - [x] Exhaustive truncation and byte-flip detection tests; `vexa-cli verify` / `inspect`
 
-### M4 WAL, manifest, crash-safe engine core
-- [ ] WAL with group commit + fsync policies; manifest protocol; growing segment; seal; recovery
-- [ ] `vexa-sim` `SimFs` and first crash tests
+### M4 WAL, manifest, crash-safe engine core (done)
+- [x] WAL (rolling files, torn-tail handling) with group commit; fsync policies `Always` and `Never` (`Interval` moves to M6, D019)
+- [x] Manifest protocol (atomic replace, replay floor), growing segment, seal/checkpoint, recovery with orphan cleanup (D015-D018)
+- [x] Multiple collections, u64/string ids, JSON payloads, upsert-replaces, per-segment tombstone files (planned for M5, done here)
+- [x] `vexa-sim` `SimFs` and crash-at-every-operation sweeps for both policies; mutation check of the tests
+- [x] `docs/M04-wal-engine.md`, FORMAT (WAL, manifest, tombstones); B001 found and fixed
 
 ### M5 Full engine features
-- [ ] Multiple collections, u64/string ids, payloads, upsert-replaces, tombstones
-- [ ] Payload indexes, filter language + parser, query planner with stats
+- [ ] Payload indexes (keyword, integer, float range, bool), filter language + parser
+- [ ] Query planner with stats: pre-filter brute force vs filtered HNSW vs post-filter, explain output
+- [ ] Filtered-search tests against brute force at many selectivities
 
 ### M6 Concurrency, background workers, compaction
 - [ ] arc-swap snapshots, background seal/build, size-tiered compaction, deferred file deletion, backpressure, shutdown, shuttle tests
@@ -94,6 +98,8 @@ No number goes here unless it came from a stored file under `bench/results/`.
   re-measured on a quiet machine in M11.
 - M2 (synthetic clustered 100k x 128, M=16, efc=200, machine under other load): build 30.5 s;
   recall@10 0.995 at ef=64 (6.1k QPS single thread, p99 256 us), 0.999 at ef=128.
+- M4: crash sweeps, 200 seeds: 76,806 (`Always`) + 69,840 (`Never`) crash points, all passing
+  (after fixing B001, which the 40-seed sweep found). No performance numbers (fsync throughput and recovery time are M11).
 
 ## Not done
 

@@ -8,7 +8,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-vexa-core.workspace = true
 bytemuck.workspace = true
 crc32c.workspace = true
 memmap2.workspace = true

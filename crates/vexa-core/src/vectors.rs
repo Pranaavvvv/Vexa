@@ -67,6 +67,13 @@ impl<'a> RowsRef<'a> {
     pub fn as_padded_slice(&self) -> &'a [f32] {
         self.data
     }
+
+    /// Row `id` with the lifetime of the underlying data.
+    #[inline]
+    pub fn get(&self, id: u32) -> &'a [f32] {
+        let start = id as usize * self.stride;
+        &self.data[start..start + self.dim]
+    }
 }
 
 impl VectorView for RowsRef<'_> {
@@ -78,8 +85,7 @@ impl VectorView for RowsRef<'_> {
     }
     #[inline]
     fn row(&self, id: u32) -> &[f32] {
-        let start = id as usize * self.stride;
-        &self.data[start..start + self.dim]
+        self.get(id)
     }
 }
 

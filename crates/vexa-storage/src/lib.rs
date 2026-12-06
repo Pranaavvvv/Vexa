@@ -17,10 +17,11 @@ pub mod fsutil;
 #[allow(unsafe_code)]
 pub mod mmap;
 pub mod sectioned;
+pub mod wal;
 
 pub use bytes::{AlignedBytes, Region};
 pub use error::{StorageError, StorageResult};
-pub use fs::{Fs, RealFs, WritableFile};
+pub use fs::{Fs, RealFs, SyncHandle, WritableFile};
 
 /// Crate version, for diagnostics and `stats` output.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

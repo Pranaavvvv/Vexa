@@ -13,6 +13,8 @@ vexa-index.workspace = true
 vexa-storage.workspace = true
 bytemuck.workspace = true
 thiserror.workspace = true
+serde_json.workspace = true
+rayon.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -34,6 +34,10 @@ pub mod kind {
     pub const ID_OFFSETS: u32 = 7;
     /// External id table data.
     pub const ID_DATA: u32 = 8;
+    /// Payload table offsets (u64, n + 1).
+    pub const PAYLOAD_OFFSETS: u32 = 9;
+    /// Payload table data: per row, tag u8 (0 = none, 1 = JSON bytes follow).
+    pub const PAYLOAD_DATA: u32 = 10;
 }
 
 const NO_ENTRY: u32 = u32::MAX;
@@ -209,6 +213,8 @@ pub struct SegmentData<'a> {
     pub graph: Option<&'a HnswGraph>,
     /// External id per row.
     pub ids: &'a [PointId],
+    /// JSON payload per row (empty slice: no payloads).
+    pub payloads: &'a [Option<Vec<u8>>],
 }
 
 /// Writes a segment to a temporary file, fsyncs it, renames it to `path` and fsyncs the
@@ -257,6 +263,25 @@ pub fn write_segment(fs: &dyn Fs, path: &Path, data: &SegmentData<'_>) -> Storag
     }
     w.section(kind::ID_OFFSETS, bytemuck::cast_slice(&offsets))?;
     w.section(kind::ID_DATA, &ids.finish())?;
+    assert!(
+        data.payloads.is_empty() || data.payloads.len() == n,
+        "one payload slot per row"
+    );
+    let mut offsets: Vec<u64> = Vec::with_capacity(n + 1);
+    let mut pay = Vec::new();
+    offsets.push(0);
+    for i in 0..n {
+        match data.payloads.get(i).and_then(Option::as_ref) {
+            None => pay.push(0u8),
+            Some(p) => {
+                pay.push(1u8);
+                pay.extend_from_slice(p);
+            }
+        }
+        offsets.push(pay.len() as u64);
+    }
+    w.section(kind::PAYLOAD_OFFSETS, bytemuck::cast_slice(&offsets))?;
+    w.section(kind::PAYLOAD_DATA, &pay)?;
     w.finish()?;
     fs.rename(&tmp, path)?;
     fs.sync_dir(parent(path))
@@ -330,6 +355,18 @@ impl Segment {
             || offsets.windows(2).any(|w| w[1] < w[0])
         {
             return Err(bad("id table offsets invalid".into()));
+        }
+        let poffsets: &[u64] = cast(&path, "payload offsets", need(kind::PAYLOAD_OFFSETS)?)?;
+        let pdata = need(kind::PAYLOAD_DATA)?;
+        if poffsets.len() != seg.meta.count + 1
+            || poffsets.first() != Some(&0)
+            || poffsets.last().copied() != Some(pdata.len() as u64)
+            || poffsets.windows(2).any(|w| w[1] <= w[0])
+            || poffsets
+                .windows(2)
+                .any(|w| !matches!(pdata[w[0] as usize], 0 | 1))
+        {
+            return Err(bad("payload table invalid".into()));
         }
         let graph = seg.try_graph()?;
         if verify == Verify::Full {
@@ -413,7 +450,8 @@ impl Segment {
         self.try_graph().expect("validated at open")
     }
 
-    fn try_point_id(&self, internal: u32) -> Result<PointId, String> {
+    /// External id of an internal id, or why it cannot be decoded.
+    pub fn try_point_id(&self, internal: u32) -> Result<PointId, String> {
         let offsets: &[u64] =
             bytemuck::cast_slice(self.file.section(kind::ID_OFFSETS).unwrap_or(&[]));
         let data = self.file.section(kind::ID_DATA).unwrap_or(&[]);
@@ -423,6 +461,16 @@ impl Segment {
         let id = decode_point_id(&mut d)?;
         d.finish().map_err(|e| e.to_string())?;
         Ok(id)
+    }
+
+    /// Raw JSON payload of a row, if any.
+    pub fn payload(&self, internal: u32) -> Option<&[u8]> {
+        let offsets: &[u64] =
+            bytemuck::cast_slice(self.file.section(kind::PAYLOAD_OFFSETS).unwrap_or(&[]));
+        let data = self.file.section(kind::PAYLOAD_DATA).unwrap_or(&[]);
+        let i = internal as usize;
+        let (s, e) = (offsets[i] as usize, offsets[i + 1] as usize);
+        (data[s] == 1).then(|| &data[s + 1..e])
     }
 
     /// External id of an internal id.

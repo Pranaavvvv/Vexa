@@ -952,6 +952,8 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "proptest",
+ "rayon",
+ "serde_json",
  "tempfile",
  "thiserror",
  "vexa-core",
@@ -979,7 +981,10 @@ dependencies = [
 name = "vexa-sim"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
+ "vexa-core",
  "vexa-engine",
+ "vexa-storage",
 ]
 
 [[package]]
@@ -992,7 +997,6 @@ dependencies = [
  "proptest",
  "tempfile",
  "thiserror",
- "vexa-core",
 ]
 
 [[package]]
