@@ -1,0 +1,3 @@
+# Tests may print and compare floats exactly where that is the point of the test.
+allow-print-in-tests = true
+allow-dbg-in-tests = true

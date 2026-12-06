@@ -1,0 +1,90 @@
+# Vexa: Plan
+
+Standalone vector database in Rust: embeddable library plus server, HNSW written from scratch, SIMD kernels,
+mmap'd immutable segments, crash-safe WAL, filtered search with a query planner, and verified, measured results.
+
+Status legend: `[ ]` todo, `[~]` in progress, `[x]` done. Measured results are recorded per milestone once runs exist.
+No number goes here unless it came from a stored file under `bench/results/`.
+
+## Environment
+
+- Host: Windows 11. No Rust toolchain on the host and no general-purpose WSL distro (only `docker-desktop`).
+- Build and verify inside the `vexa-dev` Docker image (`rust:1-bookworm` + rustfmt, clippy, cargo-deny, cargo-audit) via `scripts/dev.sh` / `scripts/dev.ps1` (D001).
+- CI: GitHub Actions on Linux, macOS, Windows.
+
+## Milestones
+
+### M0 Workspace and CI (done)
+- [x] `git init`, `.gitignore`, `rust-toolchain.toml`
+- [x] Cargo workspace with 8 crates (`vexa-core`, `-index`, `-storage`, `-engine`, `-server`, `-cli`, `-bench`, `-sim`), empty stubs that compile
+- [x] Shared `[workspace.lints]`: `unsafe_code = "deny"` + `#![forbid(unsafe_code)]` in 6 crate roots; opt-in only for `vexa-core::simd` and `vexa-storage::mmap` (D002)
+- [x] `rustfmt.toml`, `clippy.toml`, `deny.toml`
+- [x] Dev container (`docker/dev.Dockerfile`) and scripts (`scripts/dev.sh`, `dev.ps1`, `check.sh`)
+- [x] `.github/workflows/ci.yml` (fmt, clippy, test, doc on 3 OSes; deny + audit) and `nightly.yml` skeleton
+- [x] `README.md` skeleton, `docs/DECISIONS.md` (D001+), `docs/BUGS-CAUGHT.md`, `docs/M00-workspace.md`
+- [x] Layering lint: `vexa-core`/`vexa-index` clippy.toml bans fs/net/clock (D003)
+- [x] Quality gate green in container; commit `m0: ...`
+
+### M1 Distance kernels and flat index
+- [ ] `vexa-core`: `Metric` (l2 squared, dot, cosine via normalize-at-insert), error types, totally ordered `f32` wrapper
+- [ ] Kernels: scalar reference, chunked auto-vectorizable, explicit SIMD (AVX2+FMA, NEON; AVX-512 optional) with one-time runtime dispatch
+- [ ] 64-byte aligned row storage helper (padded dimension)
+- [ ] Differential proptests SIMD vs scalar (dims 1..=2048, zeros, denormals, large magnitudes), documented tolerance
+- [ ] `vexa-index::flat`: exact top-k with bounded max-heap, rayon for large scans
+- [ ] `vexa-bench`: fvecs/ivecs/bvecs readers, synthetic generators (uniform, clustered Gaussian), seeded
+- [ ] Criterion benches for dims 96/128/384/768/1536; scalar vs SIMD speedup stored in `bench/results/`
+- [ ] Miri on scalar/dispatch paths where supported; `docs/M01-kernels.md`; commit
+
+### M2 HNSW in memory (sequential)
+- [ ] Insert/search per Malkov & Yashunin with heuristic neighbour selection, seeded levels
+- [ ] Layer-0 contiguous slot array, sparse upper layers, epoch visited-set pool, own heaps
+- [ ] Invariant tests, recall vs flat, deterministic replay by seed
+- [ ] First recall vs `ef_search` curve (synthetic; SIFT1M if downloaded)
+
+### M3 Storage primitives and segment format
+- [ ] `Fs` trait + `RealFs` + `fsutil`; checksums; segment writer/reader (mmap + in-memory)
+- [ ] Zero-copy HNSW search on mapped graph; `docs/FORMAT.md`; corruption tests; `verify` skeleton
+
+### M4 WAL, manifest, crash-safe engine core
+- [ ] WAL with group commit + fsync policies; manifest protocol; growing segment; seal; recovery
+- [ ] `vexa-sim` `SimFs` and first crash tests
+
+### M5 Full engine features
+- [ ] Multiple collections, u64/string ids, payloads, upsert-replaces, tombstones
+- [ ] Payload indexes, filter language + parser, query planner with stats
+
+### M6 Concurrency, background workers, compaction
+- [ ] arc-swap snapshots, background seal/build, size-tiered compaction, deferred file deletion, backpressure, shutdown, shuttle tests
+
+### M7 Quantization
+- [ ] SQ8 asymmetric SIMD distance, two-phase rescoring; memory/recall/QPS table
+
+### M8 Server, CLI, observability
+- [ ] gRPC + REST, config, validation, limits, metrics, tracing, `verify`/`inspect`, Docker, kill -9 integration tests
+
+### M9 Verification hardening
+- [ ] Every-boundary crash sweeps, torn writes, compaction crashes, model-based proptests, fuzz corpora, Miri, stress
+
+### M10 Performance engineering
+- [ ] Profile-driven optimizations incl. parallel HNSW build; before/after for each
+
+### M11 Benchmark suite and report
+- [ ] SIFT1M + angular dataset, recall/QPS curves, build/memory tables, SQ8, filter selectivity, fsync throughput, recovery time, hnswlib comparison
+
+### M12 Polish and showcase
+- [ ] README, DESIGN, TESTING, Python client + RAG demo, Docker image, RESUME.md
+
+### Stretch (in order)
+- [ ] Hybrid BM25 + RRF
+- [ ] PQ with ADC
+- [ ] Async primary-replica replication (eventual, no failover)
+- [ ] Sharding by collection with router
+- [ ] Streaming upserts, multi-vector, sparse vectors
+
+## Measured results
+
+- M0: no performance-relevant code; nothing measured.
+
+## Not done
+
+- CI workflows have not run yet: nothing is pushed (rule 7). They run on the first push.

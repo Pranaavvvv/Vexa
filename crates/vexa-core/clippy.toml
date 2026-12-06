@@ -1,0 +1,18 @@
+# Layering rule (D003): this crate must not touch the filesystem or the network.
+# Clippy reads the nearest clippy.toml, so the workspace settings are repeated here.
+allow-print-in-tests = true
+allow-dbg-in-tests = true
+disallowed-types = [
+  { path = "std::fs::File", reason = "vexa-core/vexa-index are I/O-free; do I/O in vexa-storage or vexa-bench" },
+  { path = "std::fs::OpenOptions", reason = "vexa-core/vexa-index are I/O-free" },
+  { path = "std::net::TcpStream", reason = "vexa-core/vexa-index are I/O-free" },
+  { path = "std::net::TcpListener", reason = "vexa-core/vexa-index are I/O-free" },
+  { path = "std::net::UdpSocket", reason = "vexa-core/vexa-index are I/O-free" },
+]
+disallowed-methods = [
+  { path = "std::fs::read", reason = "I/O-free crate" },
+  { path = "std::fs::write", reason = "I/O-free crate" },
+  { path = "std::fs::read_to_string", reason = "I/O-free crate" },
+  { path = "std::time::SystemTime::now", reason = "inject a clock (determinism rule)" },
+  { path = "std::time::Instant::now", reason = "inject a clock (determinism rule)" },
+]

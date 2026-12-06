@@ -1,0 +1,21 @@
+name: nightly
+
+# Long-running verification. Grows with the project:
+#   M4/M9 crash-simulation sweeps, M9 fuzz runs, M10/M11 benchmark smoke + regression guard.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - name: tests in release mode (with ignored long tests)
+        run: cargo test --workspace --release --locked -- --include-ignored

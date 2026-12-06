@@ -1,0 +1,10 @@
+/target
+**/*.rs.bk
+/bench/data/
+/fuzz/target/
+/fuzz/artifacts/
+*.profraw
+perf.data*
+flamegraph*.svg
+__pycache__/
+.venv/
