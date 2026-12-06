@@ -67,11 +67,11 @@ No number goes here unless it came from a stored file under `bench/results/`.
 - [x] Crash sweeps with interleaved jobs, real-thread tests, shuttle schedule tests (D024); concurrent benchmark; `docs/M06-concurrency.md`
 
 ### Simplified finish (D026: the owner asked for a simple remaining scope)
-- [ ] REST server (JSON, no gRPC/metrics/tracing) with tests
-- [ ] Small CLI (create, insert, search, info, verify)
-- [ ] Dockerfile for the server
-- [ ] Movie-search demo: loader script and one web page
-- [ ] README, beginner guide, interview Q&A, benchmarks summary
+- [x] REST server (`crates/vexa-server`, axum; JSON, no gRPC/metrics/tracing), endpoint tests, clean shutdown on SIGTERM
+- [x] CLI (list, create, drop, index, insert, search, get, info, checkpoint, verify, inspect); data-directory lock shared with the server
+- [x] `Dockerfile` (multi-stage, non-root) and `docker-compose.yml`; restart-and-persist smoke test passed
+- [x] Movie-search demo (`demo/`): 68 movies, loader, stdlib web app, MiniLM embeddings offline or a built-in fallback
+- [x] README, `docs/GUIDE.md`, `docs/INTERVIEW.md`, `docs/BENCHMARKS.md`
 
 Dropped (D026): SQ8 quantization (M7), observability and gRPC (M8), fuzzing/Miri hardening (M9),
 performance milestone (M10), public datasets and hnswlib comparison (M11).

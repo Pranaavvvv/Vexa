@@ -1,0 +1,5 @@
+target
+.git
+bench/results
+demo/data
+**/__pycache__

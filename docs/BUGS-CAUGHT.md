@@ -46,6 +46,17 @@ and Miri. Each entry: symptom, root cause, fix, and the test that now guards it.
 - **Fix:** catalog calls that change nothing still fsync the log and apply pending writes.
 - **Guarded by:** the crash sweeps (`CreateIndex` is now part of the workload).
 
+## B004: A long merge starved sealing and stalled writers for 63 s (found in M6 by the concurrent benchmark)
+
+- **Symptom:** with background sealing, the slowest upsert batch took 63 s, worse than sealing
+  inline.
+- **Root cause:** one worker thread ran seals and compactions in turn. While it rebuilt an 80k-row
+  merged segment, the growing segment reached the backpressure limit and writers waited for the
+  whole merge.
+- **Fix:** separate sealer and compactor threads with separate locks (D025). Slowest batch
+  dropped to 16 s, bounded by one seal's HNSW build.
+- **Guarded by:** `vexa-bench concurrent` (`bench/results/concurrent-50000x64.md`).
+
 <!-- Template
 ## B001: <short title> (found in Mnn by <test / tool>)
 - **Symptom:**

@@ -31,6 +31,10 @@ hdrhistogram = { version = "7.5", default-features = false }
 proptest = "1.12"
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 shuttle = "0.9"
+axum = "0.8"
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "net", "signal"] }
+tower = { version = "0.5", features = ["util"] }
+http-body-util = "0.1"
 
 # Unsafe policy (D002): `deny` workspace-wide so that exactly two modules
 # (`vexa-core::simd`, `vexa-storage::mmap`) can opt in with a module-level

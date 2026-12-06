@@ -333,3 +333,21 @@ None new to the workspace; `vexa-engine` now uses `serde` (derive) for explain o
 
 - `shuttle` 0.9 (optional, `vexa-engine` feature `shuttle`): schedule-exploration testing (D024).
 - `vexa-sim` as a dev-dependency of `vexa-engine` (the shuttle tests run on `SimFs`).
+
+## D027: REST server on axum, demo on the Python standard library
+
+- **Decision:** `vexa-server` uses axum on tokio. Database calls run on tokio's blocking pool,
+  because a write can wait for an fsync. The demo web app and Vexa client use only the Python
+  standard library. Embeddings come from `sentence-transformers` when it and the model are
+  already installed (loaded with `HF_HUB_OFFLINE=1`, so nothing is downloaded), with a
+  built-in word-hashing fallback.
+- **Alternatives:** a hand-written HTTP server (more code to get wrong); Flask or FastAPI for
+  the demo (an extra install for a few dozen lines).
+- **Why:** The smallest set of dependencies that still gives a correct, production-shaped
+  server. The demo runs on any machine with Python.
+
+## Dependencies added for the simplified finish
+
+`axum` 0.8, `tokio` 1.54 (rt-multi-thread, macros, net, signal), and for tests `tower` 0.5
+(util) and `http-body-util` 0.1; clap's `env` feature in `vexa-server`. Versions checked with
+`cargo search`.

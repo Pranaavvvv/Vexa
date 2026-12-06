@@ -1,0 +1,14 @@
+# Starts the Vexa server with its data in a named volume:  docker compose up -d
+services:
+  vexa:
+    build: .
+    image: vexa
+    ports:
+      - "8080:8080"
+    volumes:
+      - vexa-data:/data
+    environment:
+      VEXA_FSYNC: always
+    restart: unless-stopped
+volumes:
+  vexa-data:

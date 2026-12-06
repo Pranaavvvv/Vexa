@@ -1,6 +1,6 @@
 [package]
 name = "vexa-server"
-description = "Vexa gRPC and REST server"
+description = "Vexa REST server"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,6 +9,17 @@ publish.workspace = true
 
 [dependencies]
 vexa-engine.workspace = true
+vexa-storage.workspace = true
+axum.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+clap = { workspace = true, features = ["env"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+tower.workspace = true
+http-body-util.workspace = true
 
 [lints]
 workspace = true

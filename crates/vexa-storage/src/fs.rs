@@ -231,3 +231,43 @@ mod tests {
         assert!(fs.read(&dir.path().join("missing")).is_err());
     }
 }
+
+use std::fs::TryLockError;
+
+/// Holds an exclusive lock on a data directory for as long as it is alive, so that two
+/// processes (say the server and the CLI) never open the same database at once. The lock is
+/// released by the OS when the process exits, even after a crash.
+#[derive(Debug)]
+pub struct DirLock {
+    _file: File,
+}
+
+/// Locks `dir` (creating it and its `LOCK` file if needed). Fails if another process holds it.
+pub fn lock_dir(dir: &Path) -> std::io::Result<DirLock> {
+    std::fs::create_dir_all(dir)?;
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("LOCK"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(DirLock { _file: file }),
+        Err(TryLockError::WouldBlock) => Err(std::io::Error::new(
+            std::io::ErrorKind::WouldBlock,
+            format!("{} is in use by another Vexa process", dir.display()),
+        )),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    #[test]
+    fn second_lock_fails_until_the_first_is_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = super::lock_dir(dir.path()).unwrap();
+        assert!(super::lock_dir(dir.path()).is_err());
+        drop(a);
+        super::lock_dir(dir.path()).unwrap();
+    }
+}

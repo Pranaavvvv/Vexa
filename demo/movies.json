@@ -1,0 +1,478 @@
+[
+ {
+  "id": 1,
+  "title": "The Matrix",
+  "year": 1999,
+  "genre": "scifi",
+  "plot": "A hacker learns that everyday life is a computer simulation and joins a rebellion against the machines that built it."
+ },
+ {
+  "id": 2,
+  "title": "Inception",
+  "year": 2010,
+  "genre": "scifi",
+  "plot": "A thief who steals secrets from people's dreams is hired to plant an idea in a target's mind instead."
+ },
+ {
+  "id": 3,
+  "title": "Interstellar",
+  "year": 2014,
+  "genre": "scifi",
+  "plot": "Astronauts travel through a wormhole near Saturn to find a new home for humanity as Earth's crops fail."
+ },
+ {
+  "id": 4,
+  "title": "Blade Runner",
+  "year": 1982,
+  "genre": "scifi",
+  "plot": "A detective in a rainy future city hunts artificial humans who have escaped to Earth."
+ },
+ {
+  "id": 5,
+  "title": "The Martian",
+  "year": 2015,
+  "genre": "scifi",
+  "plot": "An astronaut stranded alone on Mars uses science and humor to survive until a rescue can arrive."
+ },
+ {
+  "id": 6,
+  "title": "Arrival",
+  "year": 2016,
+  "genre": "scifi",
+  "plot": "A linguist races to understand the language of aliens whose ships have landed around the world."
+ },
+ {
+  "id": 7,
+  "title": "Gravity",
+  "year": 2013,
+  "genre": "scifi",
+  "plot": "Two astronauts are left drifting in orbit after debris destroys their space shuttle."
+ },
+ {
+  "id": 8,
+  "title": "Ex Machina",
+  "year": 2014,
+  "genre": "scifi",
+  "plot": "A programmer is invited to test whether a humanoid robot built by a reclusive CEO is truly conscious."
+ },
+ {
+  "id": 9,
+  "title": "Back to the Future",
+  "year": 1985,
+  "genre": "scifi",
+  "plot": "A teenager accidentally travels thirty years into the past in a time machine car and must make his parents fall in love."
+ },
+ {
+  "id": 10,
+  "title": "Looper",
+  "year": 2012,
+  "genre": "scifi",
+  "plot": "A hitman who kills targets sent back in time faces his own older self."
+ },
+ {
+  "id": 11,
+  "title": "WALL-E",
+  "year": 2008,
+  "genre": "animation",
+  "plot": "A lonely trash-collecting robot left on an abandoned Earth falls in love and follows a probe into space."
+ },
+ {
+  "id": 12,
+  "title": "Toy Story",
+  "year": 1995,
+  "genre": "animation",
+  "plot": "A cowboy doll feels jealous when a flashy new space ranger toy becomes the favorite of their boy."
+ },
+ {
+  "id": 13,
+  "title": "Finding Nemo",
+  "year": 2003,
+  "genre": "animation",
+  "plot": "A nervous clownfish crosses the ocean to rescue his son, who was taken by a diver."
+ },
+ {
+  "id": 14,
+  "title": "Up",
+  "year": 2009,
+  "genre": "animation",
+  "plot": "An old widower ties thousands of balloons to his house and flies to South America with a stowaway boy scout."
+ },
+ {
+  "id": 15,
+  "title": "Spirited Away",
+  "year": 2001,
+  "genre": "animation",
+  "plot": "A girl trapped in a world of spirits works in a bathhouse to free her parents, who were turned into pigs."
+ },
+ {
+  "id": 16,
+  "title": "Inside Out",
+  "year": 2015,
+  "genre": "animation",
+  "plot": "The emotions inside a young girl's head struggle to guide her through a difficult move to a new city."
+ },
+ {
+  "id": 17,
+  "title": "Coco",
+  "year": 2017,
+  "genre": "animation",
+  "plot": "A boy who dreams of being a musician enters the land of the dead to discover his family's history."
+ },
+ {
+  "id": 18,
+  "title": "Shrek",
+  "year": 2001,
+  "genre": "animation",
+  "plot": "A grumpy ogre goes on a quest to rescue a princess so he can get his swamp back."
+ },
+ {
+  "id": 19,
+  "title": "Zootopia",
+  "year": 2016,
+  "genre": "animation",
+  "plot": "A rabbit police officer teams up with a con artist fox to solve a missing-animals case in a city of mammals."
+ },
+ {
+  "id": 20,
+  "title": "The Lion King",
+  "year": 1994,
+  "genre": "animation",
+  "plot": "A young lion prince flees after his father's death and must return to reclaim his kingdom."
+ },
+ {
+  "id": 21,
+  "title": "Superbad",
+  "year": 2007,
+  "genre": "comedy",
+  "plot": "Two awkward high school friends try to buy alcohol for a party before they graduate."
+ },
+ {
+  "id": 22,
+  "title": "The Hangover",
+  "year": 2009,
+  "genre": "comedy",
+  "plot": "Three friends wake up after a wild bachelor party in Las Vegas with no memory and a missing groom."
+ },
+ {
+  "id": 23,
+  "title": "Groundhog Day",
+  "year": 1993,
+  "genre": "comedy",
+  "plot": "A cynical weatherman is forced to relive the same day over and over in a small town."
+ },
+ {
+  "id": 24,
+  "title": "Home Alone",
+  "year": 1990,
+  "genre": "comedy",
+  "plot": "A boy accidentally left behind during Christmas defends his house from two clumsy burglars."
+ },
+ {
+  "id": 25,
+  "title": "Mean Girls",
+  "year": 2004,
+  "genre": "comedy",
+  "plot": "A teenager raised abroad joins an American high school and gets tangled with its most popular clique."
+ },
+ {
+  "id": 26,
+  "title": "Mrs. Doubtfire",
+  "year": 1993,
+  "genre": "comedy",
+  "plot": "A divorced father disguises himself as an elderly nanny to spend time with his children."
+ },
+ {
+  "id": 27,
+  "title": "Paddington",
+  "year": 2014,
+  "genre": "comedy",
+  "plot": "A polite bear from Peru arrives in London and is taken in by a family while a taxidermist hunts him."
+ },
+ {
+  "id": 28,
+  "title": "The Grand Budapest Hotel",
+  "year": 2014,
+  "genre": "comedy",
+  "plot": "A legendary hotel concierge and his lobby boy are caught up in the theft of a priceless painting."
+ },
+ {
+  "id": 29,
+  "title": "Jumanji",
+  "year": 1995,
+  "genre": "comedy",
+  "plot": "Children playing a magical board game unleash jungle animals and dangers into their town."
+ },
+ {
+  "id": 30,
+  "title": "Ghostbusters",
+  "year": 1984,
+  "genre": "comedy",
+  "plot": "Three eccentric scientists start a business catching ghosts in New York City."
+ },
+ {
+  "id": 31,
+  "title": "The Shawshank Redemption",
+  "year": 1994,
+  "genre": "drama",
+  "plot": "A banker wrongly convicted of murder builds a friendship in prison over decades while quietly planning his escape."
+ },
+ {
+  "id": 32,
+  "title": "Forrest Gump",
+  "year": 1994,
+  "genre": "drama",
+  "plot": "A kind man with a simple outlook drifts through decades of American history while loving his childhood friend."
+ },
+ {
+  "id": 33,
+  "title": "The Godfather",
+  "year": 1972,
+  "genre": "drama",
+  "plot": "The aging head of a crime family hands control of his empire to his reluctant youngest son."
+ },
+ {
+  "id": 34,
+  "title": "Whiplash",
+  "year": 2014,
+  "genre": "drama",
+  "plot": "A young jazz drummer is pushed to his limits by a ruthless music teacher."
+ },
+ {
+  "id": 35,
+  "title": "The Social Network",
+  "year": 2010,
+  "genre": "drama",
+  "plot": "A college student creates a social networking site and is sued by his former friends."
+ },
+ {
+  "id": 36,
+  "title": "Good Will Hunting",
+  "year": 1997,
+  "genre": "drama",
+  "plot": "A janitor with a genius for mathematics works with a therapist to face his past."
+ },
+ {
+  "id": 37,
+  "title": "Rocky",
+  "year": 1976,
+  "genre": "drama",
+  "plot": "A small-time boxer gets a once-in-a-lifetime chance to fight the heavyweight champion."
+ },
+ {
+  "id": 38,
+  "title": "The Pursuit of Happyness",
+  "year": 2006,
+  "genre": "drama",
+  "plot": "A struggling salesman raising his son while homeless competes for a stockbroker internship."
+ },
+ {
+  "id": 39,
+  "title": "Dead Poets Society",
+  "year": 1989,
+  "genre": "drama",
+  "plot": "An unconventional English teacher inspires students at a strict boarding school to love poetry."
+ },
+ {
+  "id": 40,
+  "title": "A Beautiful Mind",
+  "year": 2001,
+  "genre": "drama",
+  "plot": "A brilliant mathematician struggles with schizophrenia while making groundbreaking discoveries."
+ },
+ {
+  "id": 41,
+  "title": "Titanic",
+  "year": 1997,
+  "genre": "romance",
+  "plot": "A poor artist and a rich young woman fall in love aboard a doomed ocean liner."
+ },
+ {
+  "id": 42,
+  "title": "The Notebook",
+  "year": 2004,
+  "genre": "romance",
+  "plot": "An elderly man reads a love story from a notebook to a woman with memory loss."
+ },
+ {
+  "id": 43,
+  "title": "La La Land",
+  "year": 2016,
+  "genre": "romance",
+  "plot": "A jazz pianist and an aspiring actress fall in love while chasing their dreams in Los Angeles."
+ },
+ {
+  "id": 44,
+  "title": "Pride and Prejudice",
+  "year": 2005,
+  "genre": "romance",
+  "plot": "A sharp-witted young woman clashes with a proud wealthy gentleman in rural England."
+ },
+ {
+  "id": 45,
+  "title": "Before Sunrise",
+  "year": 1995,
+  "genre": "romance",
+  "plot": "Two strangers meet on a train and spend one night walking and talking in Vienna."
+ },
+ {
+  "id": 46,
+  "title": "Notting Hill",
+  "year": 1999,
+  "genre": "romance",
+  "plot": "A London bookshop owner falls for a famous American film star."
+ },
+ {
+  "id": 47,
+  "title": "About Time",
+  "year": 2013,
+  "genre": "romance",
+  "plot": "A young man who can travel back in time uses his gift to win the woman he loves."
+ },
+ {
+  "id": 48,
+  "title": "Jurassic Park",
+  "year": 1993,
+  "genre": "action",
+  "plot": "Cloned dinosaurs escape at an island theme park and hunt the visitors."
+ },
+ {
+  "id": 49,
+  "title": "Mad Max: Fury Road",
+  "year": 2015,
+  "genre": "action",
+  "plot": "In a desert wasteland, a drifter and a rebel commander flee a tyrant in a armored war truck."
+ },
+ {
+  "id": 50,
+  "title": "Die Hard",
+  "year": 1988,
+  "genre": "action",
+  "plot": "A police officer fights terrorists who have taken over a Los Angeles skyscraper during a Christmas party."
+ },
+ {
+  "id": 51,
+  "title": "The Dark Knight",
+  "year": 2008,
+  "genre": "action",
+  "plot": "Batman faces the Joker, a criminal mastermind who wants to plunge the city into chaos."
+ },
+ {
+  "id": 52,
+  "title": "Top Gun: Maverick",
+  "year": 2022,
+  "genre": "action",
+  "plot": "A veteran fighter pilot trains young aviators for a dangerous mission."
+ },
+ {
+  "id": 53,
+  "title": "John Wick",
+  "year": 2014,
+  "genre": "action",
+  "plot": "A retired hitman seeks revenge on the gangsters who killed his dog."
+ },
+ {
+  "id": 54,
+  "title": "Mission: Impossible - Fallout",
+  "year": 2018,
+  "genre": "action",
+  "plot": "A spy team races to recover stolen plutonium while being hunted by assassins."
+ },
+ {
+  "id": 55,
+  "title": "The Lord of the Rings: The Fellowship of the Ring",
+  "year": 2001,
+  "genre": "fantasy",
+  "plot": "A hobbit sets out with a group of companions to destroy a powerful evil ring."
+ },
+ {
+  "id": 56,
+  "title": "Harry Potter and the Sorcerer's Stone",
+  "year": 2001,
+  "genre": "fantasy",
+  "plot": "An orphan boy discovers he is a wizard and begins his first year at a school of magic."
+ },
+ {
+  "id": 57,
+  "title": "Pan's Labyrinth",
+  "year": 2006,
+  "genre": "fantasy",
+  "plot": "A girl in war-torn Spain escapes into a dark fairy-tale world of strange creatures."
+ },
+ {
+  "id": 58,
+  "title": "The Princess Bride",
+  "year": 1987,
+  "genre": "fantasy",
+  "plot": "A farm boy turned pirate rescues a princess from an evil prince, with swordfights and giants along the way."
+ },
+ {
+  "id": 59,
+  "title": "Stardust",
+  "year": 2007,
+  "genre": "fantasy",
+  "plot": "A young man crosses into a magical kingdom to retrieve a fallen star, who turns out to be a woman."
+ },
+ {
+  "id": 60,
+  "title": "Get Out",
+  "year": 2017,
+  "genre": "horror",
+  "plot": "A young Black man visits his white girlfriend's family and uncovers a disturbing secret."
+ },
+ {
+  "id": 61,
+  "title": "The Shining",
+  "year": 1980,
+  "genre": "horror",
+  "plot": "A writer caretaking an isolated snowbound hotel slowly descends into madness."
+ },
+ {
+  "id": 62,
+  "title": "A Quiet Place",
+  "year": 2018,
+  "genre": "horror",
+  "plot": "A family survives in silence on a farm hunted by creatures that track sound."
+ },
+ {
+  "id": 63,
+  "title": "Alien",
+  "year": 1979,
+  "genre": "horror",
+  "plot": "The crew of a space freighter is stalked by a deadly alien creature aboard their ship."
+ },
+ {
+  "id": 64,
+  "title": "The Silence of the Lambs",
+  "year": 1991,
+  "genre": "thriller",
+  "plot": "A young FBI trainee seeks help from an imprisoned cannibal psychiatrist to catch a serial killer."
+ },
+ {
+  "id": 65,
+  "title": "Se7en",
+  "year": 1995,
+  "genre": "thriller",
+  "plot": "Two detectives hunt a serial killer who uses the seven deadly sins as his theme."
+ },
+ {
+  "id": 66,
+  "title": "Gone Girl",
+  "year": 2014,
+  "genre": "thriller",
+  "plot": "A man becomes the main suspect when his wife disappears on their fifth anniversary."
+ },
+ {
+  "id": 67,
+  "title": "Parasite",
+  "year": 2019,
+  "genre": "thriller",
+  "plot": "A poor family schemes its way into working for a wealthy household, with shocking results."
+ },
+ {
+  "id": 68,
+  "title": "Memento",
+  "year": 2000,
+  "genre": "thriller",
+  "plot": "A man who cannot form new memories uses notes and tattoos to hunt his wife's killer."
+ }
+]

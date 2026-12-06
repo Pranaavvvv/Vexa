@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Movie search · Vexa</title>
+<style>
+  :root { --bg:#f7f7f5; --card:#fff; --text:#1d1d1f; --muted:#6b6b70; --accent:#3b5bdb; --line:#e3e3e0; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#17171a; --card:#222226; --text:#ececef; --muted:#9a9aa2; --accent:#7b93f5; --line:#33333a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 760px; margin: 0 auto; padding: 40px 20px; }
+  h1 { margin:0 0 4px; font-size: 28px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  form { display:flex; gap:8px; flex-wrap:wrap; }
+  input, select, button { font: inherit; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); }
+  input[type=search] { flex: 1 1 320px; }
+  input[type=number] { width: 96px; }
+  button { background: var(--accent); color: #fff; border: none; cursor: pointer; }
+  .status { color: var(--muted); font-size: 14px; margin: 14px 0; min-height: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin: 10px 0; }
+  .card h3 { margin: 0; font-size: 17px; }
+  .meta { color: var(--muted); font-size: 14px; }
+  .plot { margin: 6px 0 8px; }
+  .score { float: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
+  .more { background: none; color: var(--accent); padding: 0; border: none; font-size: 14px; }
+  .examples button { background:none; color:var(--accent); border:1px solid var(--line); padding:4px 10px; font-size:14px; margin:4px 4px 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Movie search</h1>
+  <p class="sub">Describe a movie in your own words. Vexa finds the closest plots by meaning.</p>
+  <form id="f">
+    <input type="search" id="q" placeholder="e.g. lost in space trying to get home" autofocus>
+    <select id="genre"><option value="">Any genre</option></select>
+    <input type="number" id="from" placeholder="From" min="1900" max="2100">
+    <input type="number" id="to" placeholder="To" min="1900" max="2100">
+    <button>Search</button>
+  </form>
+  <div class="examples" id="examples"></div>
+  <div class="status" id="status"></div>
+  <div id="results"></div>
+</main>
+<script>
+const genres = ["action","animation","comedy","drama","fantasy","horror","romance","scifi","thriller"];
+const examples = ["robots and artificial intelligence", "animated adventure with talking animals", "time travel", "prison escape", "scary monster hunting people", "falling in love in a city"];
+const $ = id => document.getElementById(id);
+genres.forEach(g => $("genre").add(new Option(g, g)));
+examples.forEach(e => { const b = document.createElement("button"); b.type = "button"; b.textContent = e;
+  b.onclick = () => { $("q").value = e; search(); }; $("examples").append(b); });
+
+function filters() {
+  return new URLSearchParams({ genre: $("genre").value, from: $("from").value, to: $("to").value });
+}
+
+function render(hits, title) {
+  $("status").textContent = title;
+  $("results").replaceChildren(...hits.map(h => {
+    const p = h.payload, card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `<span class="score"></span><h3></h3><div class="meta"></div><div class="plot"></div>`;
+    card.querySelector(".score").textContent = "match " + h.score.toFixed(3);
+    card.querySelector("h3").textContent = p.title;
+    card.querySelector(".meta").textContent = `${p.year} · ${p.genre}`;
+    card.querySelector(".plot").textContent = p.plot;
+    const more = document.createElement("button");
+    more.className = "more"; more.textContent = "More like this →";
+    more.onclick = () => similar(h.id, p.title);
+    card.append(more);
+    return card;
+  }));
+  if (!hits.length) $("results").textContent = "No movies match these filters.";
+}
+
+async function get(url) {
+  const r = await fetch(url), body = await r.json();
+  if (!r.ok) throw new Error(body.error || r.statusText);
+  return body;
+}
+
+async function search() {
+  const q = $("q").value.trim();
+  if (!q) return;
+  $("status").textContent = "Searching…";
+  try {
+    const t = performance.now();
+    const body = await get("/api/search?" + new URLSearchParams({ q }) + "&" + filters());
+    render(body.hits, `${body.hits.length} results in ${Math.round(performance.now() - t)} ms (embedder: ${body.embedder})`);
+  } catch (e) { $("status").textContent = e.message; }
+}
+
+async function similar(id, title) {
+  try {
+    const body = await get("/api/similar?id=" + id + "&" + filters());
+    render(body.hits, `Movies like "${title}"`);
+  } catch (e) { $("status").textContent = e.message; }
+}
+
+$("f").onsubmit = e => { e.preventDefault(); search(); };
+</script>
+</body>
+</html>
