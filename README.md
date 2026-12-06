@@ -1,71 +1,177 @@
+<div align="center">
+
 # Vexa
 
-A vector database written from scratch in Rust. You give it vectors (lists of numbers that an AI
-model produces from text, images and so on) and it finds the most similar ones fast, with
-optional filters on extra data. It saves everything to disk and recovers after a crash.
+### Search by meaning. Built from scratch. Hard to break.
 
-It comes with a REST API, a command-line tool, a Docker image, and a **movie-search demo** where
-you describe a film in plain English and get matching movies.
+A vector database written in Rust, from the distance math up to the REST API.
 
-![Movie search demo: a query, filters and results with match scores](docs/demo.jpg)
+[![CI](https://github.com/Pranaavvvv/Vexa/actions/workflows/ci.yml/badge.svg)](https://github.com/Pranaavvvv/Vexa/actions/workflows/ci.yml)
+![Rust 1.100](https://img.shields.io/badge/rust-1.100-orange?logo=rust)
+![unsafe: 2 audited modules](https://img.shields.io/badge/unsafe-2%20audited%20modules-blue)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-## Features
+[Try it in 60 seconds](#-try-it-in-60-seconds) ·
+[How it works](#-the-life-of-a-write-and-a-query) ·
+[Proof it works](#-proof-it-works) ·
+[API](#-use-it-from-your-own-app) ·
+[Docs](#-read-more)
 
-- **Collections** with a fixed vector size and distance (`cosine`, `l2`, `dot`).
-- **Points**: insert or replace, delete, and get by id (number or string), each with an optional
-  JSON payload.
-- **Fast search**: HNSW graph search written from scratch, with SIMD distance code (AVX2 / NEON)
-  and an exact scan for small segments.
-- **Filters**: `year >= 2000 AND genre = "comedy"`, `tags IN ["a", "b"]`, `NOT`, `OR`, nested
-  fields. Optional payload indexes, and a small planner that picks the cheapest way to answer
-  each filtered search.
-- **"More like this"**: nearest neighbours of a stored point.
-- **Durability**: every write goes to a checksummed write-ahead log first; data is sealed into
-  immutable, memory-mapped segment files; an atomic manifest says which files are live. After a
-  crash, Vexa replays the log and removes half-written files.
-- **Background work**: segments are built and merged on background threads while reads and
-  writes continue.
-- **Tested hard**: a crash simulator that crashes the database at every single file operation
-  and checks recovery, randomized thread-schedule tests, and recall tests against exact
-  search.
+<br>
 
-## Quick start
+<img src="docs/demo.jpg" alt="Movie search demo: a plain-English query, filters, and matching movies with scores" width="900">
 
-You need Docker. Python 3 is needed only for the movie demo.
+<sub><i>Type "a robot who wants to be human" and get <b>A.I. Artificial Intelligence</b> and <b>I, Robot</b>,
+from the 5,000-movie dataset, even though the words don't match. That is search by meaning.</i></sub>
 
-**1. Start the server**
+</div>
+
+---
+
+## 🧭 Why Vexa?
+
+Keyword search finds **words**. Vexa finds **meaning**.
+
+An AI model turns a sentence, an image or a song into a list of numbers (an *embedding*), so
+that similar things end up close together. Vexa stores millions of those lists and answers one
+question very fast: **"what is closest to this?"** That one question powers semantic search,
+"more like this" recommendations, and the memory behind chatbots (RAG).
+
+Most people use a vector database as a black box. Vexa opens the box: every layer is written
+from scratch and tested on purpose:
+
+- the SIMD distance kernels,
+- the HNSW graph,
+- the write-ahead log,
+- the file formats,
+- crash recovery,
+- the background threads.
+
+## 📊 By the numbers
+
+<div align="center">
+
+| | |
+|:---:|:---|
+| **0.995** | recall@10 at **6,100 searches/s** on one thread (100k vectors × 128 dims) |
+| **0.994** | recall@10 on 5,000 real movie-plot embeddings |
+| **44,800** | filtered searches/s when a filter matches 0.1% of the data, results exact |
+| **12×** | faster distance math with hand-written AVX2 (1536 dims) |
+| **42,000+** | simulated crashes in one test run, **zero** incorrect recoveries |
+| **4×** | write throughput with background sealing vs. sealing inside each write |
+
+</div>
+
+<sub>Measured on an i5-1240P laptop inside Docker. Every figure comes from a stored result file;
+method and caveats are in <a href="docs/BENCHMARKS.md">BENCHMARKS.md</a>.</sub>
+
+## ⚡ Try it in 60 seconds
+
+You need Docker, plus Python 3 for the demo.
 
 ```sh
-docker compose up -d          # builds the image the first time; serves http://localhost:8080
-```
+git clone https://github.com/Pranaavvvv/Vexa.git && cd Vexa
+docker compose up -d        # builds and starts Vexa on http://localhost:8080
 
-**2. Try the API**
-
-```sh
-curl localhost:8080/health
-curl -X POST localhost:8080/collections -H "content-type: application/json" \
-     -d '{"name": "notes", "dim": 3, "metric": "cosine"}'
-curl -X PUT localhost:8080/collections/notes/points -H "content-type: application/json" \
-     -d '{"points": [{"id": 1, "vector": [0.9, 0.1, 0], "payload": {"text": "hello"}}]}'
-curl -X POST localhost:8080/collections/notes/search -H "content-type: application/json" \
-     -d '{"vector": [1, 0, 0], "k": 5}'
-```
-
-**3. Run the movie demo**
-
-```sh
 cd demo
-python load.py      # embeds 68 movie plots and loads them into Vexa
-python app.py       # open http://localhost:8000
+python load.py              # turns 68 movie plots into vectors and loads them
+python app.py               # open http://localhost:8000 and describe a movie
 ```
 
-**Bigger dataset (5,000 movies).** The bundled file has 68 movies. For a realistic demo,
-download the [CMU Movie Summary Corpus](http://www.cs.cmu.edu/~ark/personas/) (48 MB, about
-42,000 Wikipedia plot summaries) once and build a 5,000-movie file from it:
+Then try queries like these:
+
+| You type | A movie it should find (no shared keywords needed) |
+|---|---|
+| *a heist inside someone's dreams* | Inception |
+| *stranded alone on another planet* | The Martian |
+| *a lonely robot falls in love* | WALL-E |
+| *toys that come alive when nobody watches* | Toy Story |
+
+Filter by **year** and **genre** as you search, or click **"More like this"** on any result.
+
+## 🧠 What's inside
+
+| | Feature | What it means |
+|---|---|---|
+| 🔎 | **HNSW search** | Graph-based approximate search, built from the 2016 paper with no libraries. |
+| 🚀 | **SIMD kernels** | Hand-written AVX2 (Intel/AMD) and NEON (ARM) distance code, checked against a plain reference loop. |
+| 🎯 | **Filters + planner** | `year >= 2000 AND genre = "comedy"`. For each segment, a cost model picks brute force or a filtered graph walk. |
+| 🗂️ | **Payload indexes** | Sorted numeric and keyword indexes, so the planner gets exact match counts instantly. |
+| 💾 | **Write-ahead log** | Every write is checksummed and fsynced before it is acknowledged. Group commit shares fsyncs between writers. |
+| 🧊 | **Immutable segments** | Sealed into memory-mapped files with a checksum per section. Never half-updated. |
+| 📜 | **Atomic manifest** | One atomic rename is the commit point. After a crash you see the old state or the new one, never a mix. |
+| 🪦 | **Tombstones** | Deletes are a tiny bitset per segment. No rewriting files on every delete. |
+| 🧵 | **Background sealing & compaction** | Separate sealer and compactor threads. Reads and writes keep flowing, with backpressure so memory stays bounded. |
+| 🌐 | **REST API · CLI · Docker** | An axum server, a `vexa-cli` that can verify every checksum, and a one-line `docker compose up`. |
+
+## 🔄 The life of a write and a query
+
+```mermaid
+flowchart LR
+    App([Your app]) -->|PUT points| API[REST server]
+    API --> WAL[(Write-ahead log<br/>checksum + fsync)]
+    WAL --> G[Growing segment<br/>in memory]
+    G -->|full| S{{Sealer thread}}
+    S -->|build HNSW,<br/>write file| SEG[(Immutable segments<br/>mmap)]
+    S -->|atomic rename| M[(MANIFEST<br/>commit point)]
+    SEG <-->|merge, drop deleted| C{{Compactor thread}}
+
+    App -->|search + filter| API
+    API --> P[Planner]
+    P -->|few matches| BF[Brute force]
+    P -->|many matches| H[Filtered HNSW]
+    BF --> K([Top-k results])
+    H --> K
+```
+
+**A write:**
+
+1. The write is logged and fsynced, then applied in memory and acknowledged.
+2. When the growing segment fills up, a background thread builds an HNSW graph for it, writes
+   an immutable file, and commits it with one atomic rename.
+
+**A query:**
+
+1. Every segment answers in the cheapest way: an exact scan for a few matching rows, a graph
+   walk for many.
+2. The best results from all segments are merged into the top k.
+
+**After a crash:**
+
+1. Vexa loads the segments the manifest lists.
+2. It replays the log from where those segments end.
+3. It deletes anything half-written.
+
+👉 For the full beginner-friendly tour, read **[docs/GUIDE.md](docs/GUIDE.md)**.
+
+## 🛡️ Proof it works
+
+Writing a database is easy. **Trusting** one is the hard part. Vexa was tested to break:
+
+- 💥 **Crash simulator.** A fake filesystem crashes the database after **every single file
+  operation** of a random workload, throws away anything that wasn't fsynced, recovers, and
+  checks the data. Bugs were planted on purpose (a skipped fsync, a skipped write) to prove the
+  simulator catches them.
+- 🔀 **Shuttle.** Thousands of randomized thread interleavings check that no batch is ever seen
+  half-applied.
+- 🎯 **Recall tests.** HNSW results are checked against exact brute-force search. SIMD results
+  are checked against the plain loop, and the SIMD code also runs under Miri.
+- 🐛 **Honest bug log.** Real bugs found along the way, and how each was caught:
+  [BUGS-CAUGHT.md](docs/BUGS-CAUGHT.md). One of them: a single background thread once stalled
+  writers for 63 seconds during a large merge.
 
 ```sh
-cd demo
-mkdir data && cd data
+scripts/dev.sh scripts/check.sh   # format, lint, every test, docs (Windows: .\scripts\dev.ps1 ...)
+```
+
+## 🎬 The movie demo
+
+The bundled 68 movies make a quick start. For the real experience, build a **5,000-movie
+dataset** from the [CMU Movie Summary Corpus](http://www.cs.cmu.edu/~ark/personas/)
+(48 MB download, about 42,000 Wikipedia plot summaries):
+
+```sh
+cd demo && mkdir data && cd data
 curl -LO http://www.cs.cmu.edu/~ark/personas/data/MovieSummaries.tar.gz
 tar -xzf MovieSummaries.tar.gz && cd ..
 python prepare.py data/MovieSummaries data/movies_large.json --count 5000
@@ -74,22 +180,39 @@ python app.py
 ```
 
 `prepare.py` keeps the 5,000 highest-grossing movies that have a year, a plot and a known genre.
-`demo/data/` is not committed. The plot summaries come from Wikipedia via the corpus by
-David Bamman, Brendan O'Connor and Noah A. Smith (CMU), released under CC BY-SA.
 
-`load.py` uses the `all-MiniLM-L6-v2` sentence model when `sentence-transformers` is installed
-and the model is already on the machine (it never downloads by itself; see below). Otherwise it
-falls back to a simple built-in word-matching embedder, which works with no dependencies but
-only matches shared words.
-
-To use the real model on a machine that does not have it yet, install it yourself:
+The demo embeds text with the **all-MiniLM-L6-v2** sentence model (384 dims) when it is
+installed. It never downloads the model by itself. Without the model, it falls back to a simple
+word-matching embedder that needs no dependencies but only matches shared words. To install the
+model:
 
 ```sh
 pip install sentence-transformers
 python -c "from sentence_transformers import SentenceTransformer as S; S('sentence-transformers/all-MiniLM-L6-v2')"
 ```
 
-## REST API
+## 🔌 Use it from your own app
+
+Any language that speaks HTTP and JSON works.
+
+```sh
+# create a collection
+curl -X POST localhost:8080/collections -H "content-type: application/json" \
+     -d '{"name": "notes", "dim": 3, "metric": "cosine"}'
+
+# add points (with any JSON payload)
+curl -X PUT localhost:8080/collections/notes/points -H "content-type: application/json" \
+     -d '{"points": [{"id": 1, "vector": [0.9, 0.1, 0], "payload": {"text": "hello", "year": 2024}}]}'
+
+# search, with a filter
+curl -X POST localhost:8080/collections/notes/search -H "content-type: application/json" \
+     -d '{"vector": [1, 0, 0], "k": 5, "filter": "year >= 2020"}'
+```
+
+<details>
+<summary><b>📖 Full REST API</b></summary>
+
+<br>
 
 | Method | Path | Body | Does |
 |---|---|---|---|
@@ -103,92 +226,104 @@ python -c "from sentence_transformers import SentenceTransformer as S; S('senten
 | POST | `/collections/{name}/points/delete` | `{ids: [...]}` | delete |
 | GET | `/collections/{name}/points/{id}` | | fetch one point |
 | POST | `/collections/{name}/search` | `{vector, k?, filter?, ef?, with_payload?, with_vector?}` | nearest neighbours |
-| POST | `/collections/{name}/recommend` | `{id, k?, filter?}` | neighbours of a stored point |
+| POST | `/collections/{name}/recommend` | `{id, k?, filter?}` | neighbours of a stored point ("more like this") |
 | POST | `/checkpoint` | | seal everything to segment files |
 
-Scores: cosine and dot return similarity (higher is closer); l2 returns squared distance
-(lower is closer). Errors come back as `{"error": "not_found", "message": "..."}` with a
-matching HTTP status.
+- **Metrics:** `cosine`, `l2` and `dot`.
+- **Scores:** cosine and dot return similarity (higher is closer). l2 returns squared distance
+  (lower is closer).
+- **Filters:** support `AND`, `OR`, `NOT`, `IN [...]`, comparisons and nested fields
+  (`meta.lang = "en"`).
+- **Errors:** come back as `{"error": "not_found", "message": "..."}` with a matching HTTP
+  status.
 
-Server settings (flags or environment variables): `--data-dir` / `VEXA_DATA_DIR`,
-`--listen` / `VEXA_LISTEN`, and `--fsync` / `VEXA_FSYNC`: `always` (each write is on disk
-before it is acknowledged, the default), `never` (on checkpoint only), or a number of
-milliseconds (background fsync).
+**Server settings** (flags or environment variables):
 
-## Command-line tool
+- `--data-dir` / `VEXA_DATA_DIR`
+- `--listen` / `VEXA_LISTEN`
+- `--fsync` / `VEXA_FSYNC`, one of:
+  - `always`: each write is on disk before it is acknowledged (the default)
+  - `never`: fsync on checkpoint only
+  - a number of milliseconds: background fsync on that interval
 
-`vexa-cli` works on a data directory directly (stop the server first: a directory can only be
-open in one process at a time).
+</details>
+
+<details>
+<summary><b>🛠️ Command-line tool</b></summary>
+
+<br>
+
+`vexa-cli` opens a data directory directly. Stop the server first, because a directory is
+locked to one process at a time.
 
 ```sh
 vexa-cli --data-dir ./data create movies --dim 384
+vexa-cli --data-dir ./data index movies year numeric
 vexa-cli --data-dir ./data insert movies points.jsonl
 vexa-cli --data-dir ./data search movies --vector 0.1,0.2,... --k 5 --filter "year > 2000"
 vexa-cli --data-dir ./data info movies
-vexa-cli --data-dir ./data verify      # check every file's checksums and structure
+vexa-cli --data-dir ./data verify          # check every checksum in every file
+vexa-cli inspect ./data/seg-<id>.vxs       # peek inside a segment file
 ```
 
-With Docker, stop the server (`docker compose stop`) and run
+With Docker: `docker compose stop`, then
 `docker compose run --rm vexa vexa-cli --data-dir /data info movies`.
 
-## How it works (short version)
+</details>
 
-1. A write is appended to the **write-ahead log** and fsynced, then applied in memory.
-2. New points sit in a **growing segment** (searched exactly).
-3. When it is full, a background thread **seals** it: builds an HNSW graph and writes an
-   immutable **segment file**, then records it in the **manifest**.
-4. A **search** asks every segment (HNSW or exact scan, chosen by the planner when there is a
-   filter) and merges the top results.
-5. Deleted points are marked in **tombstone** files; a background **compactor** merges small
-   segments and rewrites mostly-deleted ones.
-6. On **startup**, Vexa loads the segments the manifest lists, replays the log after the last
-   checkpoint, and deletes leftovers of interrupted writes.
+## 🗺️ Project map
 
-For a longer, beginner-friendly walkthrough see [docs/GUIDE.md](docs/GUIDE.md).
-
-## Project layout
-
-| Path | What |
-|---|---|
-| `crates/vexa-core` | point ids, metrics, distance kernels (scalar, AVX2, NEON) |
-| `crates/vexa-index` | exact search and the HNSW graph |
-| `crates/vexa-storage` | filesystem layer, write-ahead log, file formats, checksums |
-| `crates/vexa-engine` | the database: collections, segments, filters, planner, recovery, background work |
-| `crates/vexa-server` | REST server |
-| `crates/vexa-cli` | command-line tool |
-| `crates/vexa-sim` | simulated filesystem and the crash simulator |
-| `crates/vexa-bench` | benchmarks |
-| `demo/` | movie search: loader, web app, data |
-| `docs/` | guide, interview Q&A, benchmarks, design decisions, file formats, milestone notes |
-
-## Tests and benchmarks
-
-```sh
-scripts/dev.sh scripts/check.sh     # format, lint, all tests, docs (PowerShell: .\scripts\dev.ps1 ...)
+```text
+crates/
+├── vexa-core      distance metrics + SIMD kernels (scalar · AVX2 · NEON)
+├── vexa-index     exact search and the HNSW graph
+├── vexa-storage   filesystem layer, write-ahead log, file formats, checksums
+├── vexa-engine    the database: segments, filters, planner, recovery, background threads
+├── vexa-server    REST API (axum)
+├── vexa-cli       command-line tool
+├── vexa-sim       simulated filesystem + crash simulator
+└── vexa-bench     reproducible benchmarks
+demo/              movie search: dataset prep, loader, web app
+docs/              guide, interview Q&A, benchmarks, decisions, file formats
 ```
 
-Measured on an i5-1240P laptop inside Docker (details and caveats in
-[docs/BENCHMARKS.md](docs/BENCHMARKS.md)):
+## 📚 Read more
 
-- 100k vectors x 128 dims: recall@10 0.995 at about 6,100 searches/s on one thread (ef=64).
-- Filtered search with an index on 0.1% of the data: about 45,000 searches/s, exact results.
-- Crash simulator: tens of thousands of crash points per run, every one recovered correctly.
+| Doc | Read it to… |
+|---|---|
+| [GUIDE.md](docs/GUIDE.md) | understand every part, in plain language, in the order a request travels |
+| [INTERVIEW.md](docs/INTERVIEW.md) | answer the questions people ask about this project |
+| [BENCHMARKS.md](docs/BENCHMARKS.md) | see what was measured, how, and what the numbers mean |
+| [DECISIONS.md](docs/DECISIONS.md) | see every design choice and the alternatives considered |
+| [BUGS-CAUGHT.md](docs/BUGS-CAUGHT.md) | read about real bugs and the tests that caught them |
+| [FORMAT.md](docs/FORMAT.md) | read the exact on-disk file formats, byte by byte |
+| [PLAN.md](PLAN.md) | follow the milestones, from the first kernel to the demo |
 
-## Docs
+## 🚧 Honest limits
 
-- [docs/GUIDE.md](docs/GUIDE.md): how Vexa works, explained step by step
-- [docs/INTERVIEW.md](docs/INTERVIEW.md): common questions about the project, with answers
-- [docs/BENCHMARKS.md](docs/BENCHMARKS.md): what was measured and what the numbers mean
-- [docs/DECISIONS.md](docs/DECISIONS.md): every design choice with the alternatives considered
-- [docs/FORMAT.md](docs/FORMAT.md): exact on-disk file formats
-- [PLAN.md](PLAN.md): milestones and status
+Vexa is a learning-grade database built with production habits, not a managed service:
 
-## Limits
+- **Single node only.** No replication or sharding.
+- **No security.** No authentication or TLS: keep it on a private network.
+- **Unindexed filters are slow.** A filter on a field without an index is slow on large
+  collections, so index the fields you filter on.
+- **Slow bulk writes.** HNSW graphs are built on one thread, which limits bulk write speed. A
+  parallel build is the next step.
+- **No embedding model.** Vexa stores embeddings but doesn't create them. Your app does that, or
+  the demo's Python script.
 
-Single node only (no replication or sharding), no authentication or TLS, payload filters on
-unindexed fields are slow on big collections, and the database does not create embeddings
-itself (your app or the demo's Python script does).
+## 🙏 Credits
 
-## License
+- **HNSW:** Malkov & Yashunin, *Efficient and robust approximate nearest neighbor search using
+  Hierarchical Navigable Small World graphs* (2016).
+- **Movie plots:** the CMU Movie Summary Corpus by David Bamman, Brendan O'Connor and Noah A.
+  Smith, from Wikipedia, under CC BY-SA.
+- **Sentence model:** all-MiniLM-L6-v2 from the sentence-transformers project.
 
-MIT
+## 📄 License
+
+MIT. See [LICENSE](LICENSE).
+
+<div align="center">
+<sub>Built from scratch to understand what's inside the tools AI apps depend on.</sub>
+</div>
