@@ -7,7 +7,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::time::Instant;
 use vexa_bench::{env, io, kernels, report};
-use vexa_core::Metric;
+use vexa_core::{Metric, VectorView};
 use vexa_index::FlatIndex;
 
 #[derive(Parser)]
@@ -49,6 +49,127 @@ enum Cmd {
         #[arg(long)]
         output: PathBuf,
     },
+    /// HNSW recall/QPS sweep over ef_search on a synthetic or fvecs dataset.
+    Ann(AnnArgs),
+}
+
+#[derive(clap::Args)]
+struct AnnArgs {
+    /// `synthetic-clustered`, `synthetic-uniform`, or a directory with base/query/groundtruth
+    /// files (SIFT naming `*_base.fvecs` or `base.fvecs`).
+    #[arg(long, default_value = "synthetic-clustered")]
+    dataset: String,
+    /// Metric (ignored for SIFT, which is l2).
+    #[arg(long, default_value = "l2")]
+    metric: String,
+    /// Synthetic: number of base vectors.
+    #[arg(long, default_value_t = 100_000)]
+    n: usize,
+    /// Synthetic: dimension.
+    #[arg(long, default_value_t = 128)]
+    dim: usize,
+    /// Number of queries to use.
+    #[arg(long, default_value_t = 1_000)]
+    queries: usize,
+    /// Limit base vectors read from files.
+    #[arg(long)]
+    limit: Option<usize>,
+    /// HNSW M.
+    #[arg(long, default_value_t = 16)]
+    m: usize,
+    /// ef_construction.
+    #[arg(long, default_value_t = 200)]
+    ef_construction: usize,
+    /// k.
+    #[arg(long, default_value_t = 10)]
+    k: usize,
+    /// ef_search values.
+    #[arg(long, value_delimiter = ',', default_value = "10,16,32,64,128,256,512")]
+    ef: Vec<usize>,
+    /// Result file name (without extension).
+    #[arg(long)]
+    name: Option<String>,
+}
+
+#[derive(Serialize)]
+struct AnnReport {
+    benchmark: &'static str,
+    dataset: String,
+    metric: String,
+    base_vectors: usize,
+    dim: usize,
+    queries: usize,
+    ground_truth: &'static str,
+    host: env::HostInfo,
+    build: vexa_bench::ann::BuildResult,
+    sweep: Vec<vexa_bench::ann::SweepPoint>,
+}
+
+fn load_dataset(a: &AnnArgs) -> Result<vexa_bench::ann::Dataset, Box<dyn std::error::Error>> {
+    use vexa_bench::ann::Dataset;
+    use vexa_core::synth;
+    let metric: Metric = a.metric.parse()?;
+    if let Some(kind) = a.dataset.strip_prefix("synthetic-") {
+        let base = match kind {
+            "clustered" => synth::clustered(a.n, a.dim, (a.n / 1_000).max(10), 0.1, 1),
+            "uniform" => synth::uniform(a.n, a.dim, 1),
+            other => return Err(format!("unknown synthetic dataset {other}").into()),
+        };
+        // Queries: perturbed base points from a different seed's sample (in-distribution).
+        let mut rng = vexa_core::rng::SeededRng::new(2);
+        let mut q = Vec::with_capacity(a.queries * a.dim);
+        for _ in 0..a.queries {
+            let i = rng.below(a.n as u64) as usize;
+            q.extend(
+                base[i * a.dim..(i + 1) * a.dim]
+                    .iter()
+                    .map(|x| x + 0.05 * rng.gaussian() as f32),
+            );
+        }
+        return Ok(Dataset {
+            name: format!("{}-{}x{}", a.dataset, a.n, a.dim),
+            metric,
+            base: io::Matrix {
+                dim: a.dim,
+                data: base,
+            },
+            queries: io::Matrix {
+                dim: a.dim,
+                data: q,
+            },
+            ground_truth: None,
+        });
+    }
+    let dir = PathBuf::from(&a.dataset);
+    let pick = |names: &[&str]| names.iter().map(|n| dir.join(n)).find(|p| p.exists());
+    let base = pick(&["sift_base.fvecs", "base.fvecs"]).ok_or("no base fvecs")?;
+    let query = pick(&["sift_query.fvecs", "query.fvecs"]).ok_or("no query fvecs")?;
+    let gt = pick(&["sift_groundtruth.ivecs", "groundtruth.ivecs"]);
+    let base = io::read_fvecs(&base, a.limit)?;
+    let queries = io::read_fvecs(&query, Some(a.queries))?;
+    // File ground truth is only valid against the full base set.
+    let ground_truth = match (gt, a.limit) {
+        (Some(p), None) => {
+            let m = io::read_ivecs(&p, Some(a.queries))?;
+            Some(
+                (0..m.rows())
+                    .map(|i| m.row(i).iter().map(|&x| x as u32).collect())
+                    .collect(),
+            )
+        }
+        _ => None,
+    };
+    let name = dir
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    Ok(Dataset {
+        name,
+        metric,
+        base,
+        queries,
+        ground_truth,
+    })
 }
 
 #[derive(Serialize)]
@@ -114,6 +235,103 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 results,
             };
             report::write_result(&cli.out, "kernels", &rep, &md)?;
+        }
+        Cmd::Ann(a) => {
+            use vexa_bench::ann;
+            let ds = load_dataset(&a)?;
+            let host = env::host_info(&cli.root);
+            let dist = vexa_core::Distance::new(ds.metric);
+            eprintln!(
+                "preparing {} ({} x {})",
+                ds.name,
+                ds.base.rows(),
+                ds.base.dim
+            );
+            let vectors = ann::prepare_rows(&ds.base, ds.metric);
+            let queries = ann::prepare_queries(&ds.queries, ds.metric);
+            let want_k = a.k.max(100);
+            let (truth, gt_src) = match ds.ground_truth {
+                Some(t) if ann::check_truth(&t, &vectors) => (t, "dataset file"),
+                _ => {
+                    eprintln!("computing exact ground truth with the flat index");
+                    (
+                        ann::ground_truth(&vectors, &dist, &queries, want_k),
+                        "flat index (exact)",
+                    )
+                }
+            };
+            let params = vexa_index::HnswParams {
+                ef_construction: a.ef_construction,
+                ..vexa_index::HnswParams::with_m(a.m)
+            };
+            eprintln!("building HNSW M={} efc={}", a.m, a.ef_construction);
+            let (g, build) = ann::build(&vectors, &dist, params);
+            eprintln!("built in {:.1}s", build.build_seconds);
+            let sweep = ann::sweep(&g, &vectors, &dist, &queries, &truth, a.k, &a.ef);
+            let name = a.name.clone().unwrap_or_else(|| format!("ann-{}", ds.name));
+            let mut md = format!(
+                "# HNSW sweep: {}\n\n{} base vectors x {} dims, {} queries, metric {}, k={}. \
+                 Ground truth: {}. M={}, ef_construction={}, build {:.1}s (sequential). \
+                 CPU: {}{}. commit {}.\n\n",
+                ds.name,
+                vectors.len(),
+                ds.base.dim,
+                queries.len(),
+                ds.metric,
+                a.k,
+                gt_src,
+                a.m,
+                a.ef_construction,
+                build.build_seconds,
+                host.cpu,
+                host.virtualization
+                    .as_deref()
+                    .map(|v| format!(", {v}"))
+                    .unwrap_or_default(),
+                host.git_commit.as_deref().unwrap_or("unknown"),
+            );
+            let rows: Vec<Vec<String>> = sweep
+                .iter()
+                .map(|p| {
+                    vec![
+                        p.ef_search.to_string(),
+                        format!("{:.4}", p.recall_at_1),
+                        format!("{:.4}", p.recall_at_k),
+                        format!("{:.0}", p.qps_1t),
+                        format!("{:.0} ({}t)", p.qps_mt, p.threads),
+                        format!("{:.0}", p.p50_us),
+                        format!("{:.0}", p.p99_us),
+                        format!("{:.0}", p.mean_distance_computations),
+                    ]
+                })
+                .collect();
+            md.push_str(&report::table(
+                &[
+                    "ef",
+                    "recall@1",
+                    "recall@k",
+                    "QPS 1t",
+                    "QPS mt",
+                    "p50 us",
+                    "p99 us",
+                    "dist/query",
+                ],
+                &rows,
+            ));
+            print!("{md}");
+            let rep = AnnReport {
+                benchmark: "ann",
+                dataset: ds.name,
+                metric: ds.metric.to_string(),
+                base_vectors: vectors.len(),
+                dim: ds.base.dim,
+                queries: queries.len(),
+                ground_truth: gt_src,
+                host,
+                build,
+                sweep,
+            };
+            report::write_result(&cli.out, &name, &rep, &md)?;
         }
         Cmd::GroundTruth {
             base,

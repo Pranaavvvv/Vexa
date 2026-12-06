@@ -13,6 +13,8 @@ vexa-index.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 clap.workspace = true
+hdrhistogram.workspace = true
+rayon.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

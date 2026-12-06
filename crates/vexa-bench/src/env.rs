@@ -90,6 +90,17 @@ fn git_commit(root: &Path) -> Option<String> {
     Some(id.chars().take(12).collect())
 }
 
+/// True when tracked files differ from the commit (needs `git`; false if unavailable).
+fn git_dirty(root: &Path) -> bool {
+    std::process::Command::new("git")
+        .args(["status", "--porcelain", "--untracked-files=no"])
+        .current_dir(root)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .is_some_and(|o| !o.stdout.is_empty())
+}
+
 fn rustc_version() -> String {
     std::process::Command::new("rustc")
         .arg("--version")
@@ -120,7 +131,13 @@ pub fn host_info(repo_root: &Path) -> HostInfo {
         in_container: Path::new("/.dockerenv").exists(),
         virtualization,
         rustc: rustc_version(),
-        git_commit: git_commit(repo_root),
+        git_commit: git_commit(repo_root).map(|c| {
+            if git_dirty(repo_root) {
+                c + "-dirty"
+            } else {
+                c
+            }
+        }),
         simd: vexa_core::simd::best().name.to_string(),
         profile: if cfg!(debug_assertions) {
             "debug"

@@ -120,6 +120,37 @@ Each entry: decision, alternatives considered, and why. Numbered in the order ma
   pools separate "how fast is the kernel" from "how fast is memory", which matter for different
   questions (graph search touches scattered rows that are often cached; flat scans stream).
 
+## D012: HNSW structure and search choices
+
+- **Decision:** Layer 0 as one contiguous slot array (`M0 + 1` u32 per node), upper layers as
+  small per-node arrays in memory and CSR on disk; levels as `u8`; search generic over a
+  `GraphLinks` trait; epoch-stamped visited set in thread-local scratch; filters restrict
+  results but not traversal; seeded shuffled insertion; `extend_candidates` and `keep_pruned`
+  off by default.
+- **Alternatives:** `Vec<Vec<u32>>` per node and level (one allocation and one pointer chase per
+  neighbour list); a `HashSet` visited set (allocation and hashing per query); a pool of visited
+  sets behind a mutex (contention); skipping non-matching nodes during traversal (disconnects
+  the graph under selective filters).
+- **Why:** Layer 0 holds all nodes and almost all search time, so it gets the cache-friendly
+  layout; upper layers hold ~1/M of the nodes per level and are not worth the complexity. The
+  trait lets the mmap'd graph use the same search code. Thread-local scratch has no contention
+  and no per-query allocation. The paper's heuristic options are available but off, as in
+  hnswlib, because recall without them already met the target (M02 doc).
+
+## D013: Directory fsync on Windows
+
+- **Decision:** `fsutil::sync_dir` is a no-op on Windows.
+- **Why:** `std` cannot open a directory handle on Windows, and NTFS journals metadata, so a
+  completed rename is durable once the file data is flushed. The crash simulator models POSIX
+  semantics (the stricter case); Windows durability is documented as best effort.
+
+## D014: Little-endian only
+
+- **Decision:** On-disk formats are little-endian and read zero-copy by casting bytes to
+  `&[f32]` / `&[u32]`; `vexa-core` refuses to compile on big-endian targets.
+- **Why:** Every target in scope (x86-64 and aarch64 on Linux, macOS, Windows) is
+  little-endian. Byte-swapping on read would defeat zero-copy search for no practical benefit.
+
 ## Dependencies added in M1
 
 | Crate | Version | Used for |
@@ -133,3 +164,6 @@ Each entry: decision, alternatives considered, and why. Numbered in the order ma
 | `proptest` (dev) | 1.12 | differential property tests |
 | `criterion` (dev) | 0.8 | local kernel benchmarks |
 | `tempfile` (dev) | 3.27 | I/O tests |
+| `hdrhistogram` | 7.5 | latency percentiles (M2) |
+| `memmap2` | 0.9 | read-only maps of sealed segments (M3) |
+| `crc32c` | 0.6 | section, WAL and manifest checksums (M3) |

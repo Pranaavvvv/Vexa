@@ -32,6 +32,57 @@ pub trait VectorView: Sync {
     fn row(&self, id: u32) -> &[f32];
 }
 
+/// Borrowed rows in the aligned layout (for example a section of a memory-mapped segment).
+#[derive(Debug, Clone, Copy)]
+pub struct RowsRef<'a> {
+    data: &'a [f32],
+    dim: usize,
+    stride: usize,
+    len: usize,
+}
+
+impl<'a> RowsRef<'a> {
+    /// Wraps `len` rows of `stride` floats, of which the first `dim` are used.
+    pub fn new(data: &'a [f32], dim: usize, stride: usize, len: usize) -> Result<RowsRef<'a>> {
+        if dim == 0 || stride < dim || stride.checked_mul(len) != Some(data.len()) {
+            return Err(VexaError::InvalidArgument(format!(
+                "{} floats do not hold {len} rows of stride {stride} (dim {dim})",
+                data.len()
+            )));
+        }
+        Ok(RowsRef {
+            data,
+            dim,
+            stride,
+            len,
+        })
+    }
+
+    /// Row stride in floats.
+    pub fn stride(&self) -> usize {
+        self.stride
+    }
+
+    /// All rows including padding.
+    pub fn as_padded_slice(&self) -> &'a [f32] {
+        self.data
+    }
+}
+
+impl VectorView for RowsRef<'_> {
+    fn dim(&self) -> usize {
+        self.dim
+    }
+    fn len(&self) -> usize {
+        self.len
+    }
+    #[inline]
+    fn row(&self, id: u32) -> &[f32] {
+        let start = id as usize * self.stride;
+        &self.data[start..start + self.dim]
+    }
+}
+
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C, align(64))]
 struct Line([f32; LINE_FLOATS]);
@@ -107,6 +158,16 @@ impl AlignedVectors {
         bytemuck::cast_slice(&self.lines)
     }
 
+    /// Borrowed view of the rows.
+    pub fn as_rows_ref(&self) -> RowsRef<'_> {
+        RowsRef {
+            data: self.as_padded_slice(),
+            dim: self.dim,
+            stride: self.stride,
+            len: self.len,
+        }
+    }
+
     /// Bytes of heap memory used by the rows.
     pub fn memory_bytes(&self) -> usize {
         self.lines.capacity() * size_of::<Line>()
@@ -161,6 +222,17 @@ mod tests {
             let all = v.as_padded_slice();
             assert!(all[dim..v.stride()].iter().all(|&x| x.to_bits() == 0));
         }
+    }
+
+    #[test]
+    fn rows_ref_matches_owner() {
+        let v = AlignedVectors::from_rows(3, &[1.0, 2.0, 3.0, 4.0, 5.0, 6.0]).unwrap();
+        let r = v.as_rows_ref();
+        assert_eq!(r.len(), 2);
+        assert_eq!(r.row(1), v.row(1));
+        assert!(RowsRef::new(v.as_padded_slice(), 3, 16, 3).is_err());
+        assert!(RowsRef::new(v.as_padded_slice(), 17, 16, 2).is_err());
+        assert!(RowsRef::new(v.as_padded_slice(), 3, 16, 2).is_ok());
     }
 
     #[test]

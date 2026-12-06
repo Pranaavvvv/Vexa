@@ -35,11 +35,12 @@ No number goes here unless it came from a stored file under `bench/results/`.
 - [x] Criterion benches for dims 96/128/384/768/1536; scalar vs SIMD speedup stored in `bench/results/`
 - [x] Miri on scalar/dispatch paths where supported; `docs/M01-kernels.md`; commit
 
-### M2 HNSW in memory (sequential)
-- [ ] Insert/search per Malkov & Yashunin with heuristic neighbour selection, seeded levels
-- [ ] Layer-0 contiguous slot array, sparse upper layers, epoch visited-set pool, own heaps
-- [ ] Invariant tests, recall vs flat, deterministic replay by seed
-- [ ] First recall vs `ef_search` curve (synthetic; SIFT1M if downloaded)
+### M2 HNSW in memory (sequential) (done)
+- [x] Insert/search per Malkov & Yashunin with heuristic neighbour selection, seeded levels
+- [x] Layer-0 contiguous slot array, sparse upper layers, epoch visited-set pool, own heaps
+- [x] Invariant tests, recall vs flat, deterministic replay by seed
+- [x] Borrowed `GraphRef` in the on-disk layout; search on it equals search on the in-memory graph
+- [x] First recall vs `ef_search` curve (synthetic 100k x 128; SIFT1M deferred to M11: needs download)
 
 ### M3 Storage primitives and segment format
 - [ ] `Fs` trait + `RealFs` + `fsutil`; checksums; segment writer/reader (mmap + in-memory)
@@ -88,6 +89,8 @@ No number goes here unless it came from a stored file under `bench/results/`.
   reference, cache-hot rows: 4.7x-5.7x at dim 96, 6.6x-8.0x at 128, ~9.8x at 384, ~10.9x at 768,
   11.7x-12.2x at 1536; streaming a 16 MiB pool: 2.3x-3.6x (memory bound). Final numbers are
   re-measured on a quiet machine in M11.
+- M2 (synthetic clustered 100k x 128, M=16, efc=200, machine under other load): build 30.5 s;
+  recall@10 0.995 at ef=64 (6.1k QPS single thread, p99 256 us), 0.999 at ef=128.
 
 ## Not done
 

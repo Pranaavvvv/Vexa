@@ -5,6 +5,7 @@
 //! parameters it was produced with (engineering rule 5).
 #![forbid(unsafe_code)]
 
+pub mod ann;
 pub mod env;
 pub mod io;
 pub mod kernels;
