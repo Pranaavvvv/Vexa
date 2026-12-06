@@ -1,0 +1,52 @@
+{
+  "benchmark": "concurrent",
+  "host": {
+    "cpu": "12th Gen Intel(R) Core(TM) i5-1240P",
+    "logical_cpus": 16,
+    "cpus_available": 16,
+    "mem_total_bytes": 8183287808,
+    "os": "Debian GNU/Linux 12 (bookworm)",
+    "kernel": "6.6.87.2-microsoft-standard-WSL2",
+    "in_container": true,
+    "virtualization": "Docker Desktop / WSL2 virtual machine on Windows",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "git_commit": "21d29e757aae",
+    "simd": "avx2-fma",
+    "profile": "release",
+    "unix_time": 1796552733
+  },
+  "params": {
+    "preload": 50000,
+    "dim": 64,
+    "write_batches": 100,
+    "batch": 1000,
+    "seal_threshold": 20000,
+    "readers": 2
+  },
+  "results": [
+    {
+      "mode": "background",
+      "write_points_per_sec": 4244.6987297407495,
+      "write_p50_us": 4595.711,
+      "write_p99_us": 6593445.887,
+      "write_max_us": 16483614.719,
+      "searches": 8188,
+      "search_p50_us": 5652.479,
+      "search_p99_us": 10035.199,
+      "search_p999_us": 15851.519,
+      "segments_end": 6
+    },
+    {
+      "mode": "inline",
+      "write_points_per_sec": 1032.6480980425406,
+      "write_p50_us": 1742.847,
+      "write_p99_us": 24561844.223,
+      "write_max_us": 55398367.231,
+      "searches": 383210,
+      "search_p50_us": 394.495,
+      "search_p99_us": 1657.855,
+      "search_p999_us": 2629.631,
+      "segments_end": 2
+    }
+  ]
+}

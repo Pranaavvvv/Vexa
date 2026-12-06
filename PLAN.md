@@ -63,25 +63,18 @@ No number goes here unless it came from a stored file under `bench/results/`.
 - [x] Filtered benchmark (`vexa-bench filtered`); B002 and B003 found and fixed; `docs/M05-filters-planner.md`
 
 ### M6 Concurrency, background workers, compaction
-- [ ] arc-swap snapshots, background seal/build, size-tiered compaction, deferred file deletion, backpressure, shutdown, shuttle tests
+- [x] Seal and compaction jobs built outside the locks (D023), sealer and compactor threads (D025), size-tiered compaction, deferred file deletion, backpressure, `Interval` fsync, shutdown
+- [x] Crash sweeps with interleaved jobs, real-thread tests, shuttle schedule tests (D024); concurrent benchmark; `docs/M06-concurrency.md`
 
-### M7 Quantization
-- [ ] SQ8 asymmetric SIMD distance, two-phase rescoring; memory/recall/QPS table
+### Simplified finish (D026: the owner asked for a simple remaining scope)
+- [ ] REST server (JSON, no gRPC/metrics/tracing) with tests
+- [ ] Small CLI (create, insert, search, info, verify)
+- [ ] Dockerfile for the server
+- [ ] Movie-search demo: loader script and one web page
+- [ ] README, beginner guide, interview Q&A, benchmarks summary
 
-### M8 Server, CLI, observability
-- [ ] gRPC + REST, config, validation, limits, metrics, tracing, `verify`/`inspect`, Docker, kill -9 integration tests
-
-### M9 Verification hardening
-- [ ] Every-boundary crash sweeps, torn writes, compaction crashes, model-based proptests, fuzz corpora, Miri, stress
-
-### M10 Performance engineering
-- [ ] Profile-driven optimizations incl. parallel HNSW build; before/after for each
-
-### M11 Benchmark suite and report
-- [ ] SIFT1M + angular dataset, recall/QPS curves, build/memory tables, SQ8, filter selectivity, fsync throughput, recovery time, hnswlib comparison
-
-### M12 Polish and showcase
-- [ ] README, DESIGN, TESTING, Python client + RAG demo, Docker image, RESUME.md
+Dropped (D026): SQ8 quantization (M7), observability and gRPC (M8), fuzzing/Miri hardening (M9),
+performance milestone (M10), public datasets and hnswlib comparison (M11).
 
 ### Stretch (in order)
 - [ ] Hybrid BM25 + RRF
@@ -106,6 +99,9 @@ No number goes here unless it came from a stored file under `bench/results/`.
   unfiltered 5.1k QPS, recall@10 0.998; indexed filter at 0.1% selectivity 44.8k QPS and at 1%
   19.2k QPS, recall 1.0 (brute-force plans); at 50% 1.8k QPS, recall 1.0 (filtered HNSW);
   unindexed selective filters ~30 QPS (JSON parse per row).
+- M6 (`bench/results/concurrent-50000x64.md`): background sealing writes 4.2k points/s vs 1.0k
+  inline while 2 readers search; search p50 5.7 ms vs 0.39 ms (unsealed rows scanned exactly).
+  Crash sweeps with interleaved jobs: 150 seeds per policy pass.
 
 ## Not done
 

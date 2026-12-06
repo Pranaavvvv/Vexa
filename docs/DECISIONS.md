@@ -282,3 +282,54 @@ for payloads.)
 
 None new to the workspace; `vexa-engine` now uses `serde` (derive) for explain output, and
 `vexa-bench` depends on `vexa-engine`, `vexa-storage` and `tempfile`.
+
+## D023: Shared lock for reads, segment builds outside the locks (instead of arc-swap)
+
+- **Decision:** Searches hold a shared read lock on the in-memory state for the length of a
+  search. Writes take the write lock only to apply an operation (microseconds). Seal and
+  compaction jobs do their expensive part (HNSW graph, segment file) holding no engine lock:
+  they *begin* under the locks (freeze the growing rows, or snapshot segments and their
+  tombstones), *build* outside them, and *install* under them, reconciling deletions made in
+  between as tombstones of the new segment.
+- **Alternatives:** arc-swap snapshots of immutable state (the M6 plan line). The growing
+  segment and tombstones change on every write, so lock-free snapshots would need per-row
+  insert/delete sequence numbers (MVCC) to keep upsert batches atomic for readers. That is a
+  larger change than M6 justified.
+- **Why:** Batch atomicity comes for free (an op applies under one write lock), and the long
+  work no longer blocks anyone. Cost: a writer can wait for one in-flight search. Measured in
+  `bench/results/concurrent-50000x64.md`.
+
+## D024: Shuttle via a lock-type switch
+
+- **Decision:** The engine imports its `Mutex`, `RwLock`, `Condvar` and `thread` from
+  `crate::sync`, which re-exports std's or, under the `shuttle` feature, shuttle's. The
+  schedule tests (`tests/shuttle.rs`) run writers, a reader, a checkpointing thread and the
+  background threads on `SimFs` under random and PCT schedulers.
+- **Alternatives:** loom (exhaustive but needs every primitive modelled and small state spaces);
+  only real-thread stress tests (kept too, but they explore few interleavings).
+- **Why:** Shuttle finds interleaving bugs probabilistically with no changes to engine logic. A
+  planted remapping bug was found in under 300 iterations.
+
+## D025: Separate sealer and compactor threads
+
+- **Decision:** Two background threads. The sealer seals full growing segments (and runs the
+  `Interval` fsync), the compactor merges segments. They use separate locks.
+- **Alternatives:** one worker doing both (the first version).
+- **Why:** The first concurrency benchmark showed a writer stalled 63 s: the single worker was
+  rebuilding an 80k-row merged segment while the growing segment hit the backpressure limit.
+  With separate threads a seal never waits for a merge.
+
+## D026: Simpler scope from M7 on
+
+- **Decision:** The owner asked for the rest of the project to stay simple. M0 to M6 stay as
+  they are. The remaining work is a REST server (no gRPC, metrics or tracing), a small CLI, a
+  Dockerfile, a movie-search demo with a loader script and one web page, one benchmark, and
+  beginner-friendly docs. SQ8 quantization, fuzzing, Miri, the performance milestone, public
+  benchmark datasets and the hnswlib comparison are dropped.
+- **Why:** A finished, demonstrable project the owner can explain matters more than further
+  depth.
+
+## Dependencies added in M6
+
+- `shuttle` 0.9 (optional, `vexa-engine` feature `shuttle`): schedule-exploration testing (D024).
+- `vexa-sim` as a dev-dependency of `vexa-engine` (the shuttle tests run on `SimFs`).
