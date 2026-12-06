@@ -1,0 +1,572 @@
+{
+  "benchmark": "kernels",
+  "host": {
+    "cpu": "12th Gen Intel(R) Core(TM) i5-1240P",
+    "logical_cpus": 1,
+    "mem_total_bytes": 8183287808,
+    "os": "Debian GNU/Linux 12 (bookworm)",
+    "kernel": "6.6.87.2-microsoft-standard-WSL2",
+    "in_container": true,
+    "virtualization": "Docker Desktop / WSL2 virtual machine on Windows",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "git_commit": "a9e4f065acaf",
+    "simd": "avx2-fma",
+    "profile": "release",
+    "unix_time": 1796541624
+  },
+  "params": {
+    "dims": [
+      96,
+      128,
+      384,
+      768,
+      1536
+    ],
+    "cold_pool_bytes": 16777216,
+    "hot_pool_rows": 32,
+    "floats_per_pass": 4194304,
+    "reps": 31
+  },
+  "results": [
+    {
+      "op": "dot",
+      "kernels": "scalar",
+      "dim": 96,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 148.7397206959707,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "dot",
+      "kernels": "autovec",
+      "dim": 96,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 37.30876831501831,
+      "speedup_vs_scalar": 3.986722891521907
+    },
+    {
+      "op": "dot",
+      "kernels": "avx2-fma",
+      "dim": 96,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 31.40267857142857,
+      "speedup_vs_scalar": 4.736529731298149
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "scalar",
+      "dim": 96,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 161.10093864468865,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "autovec",
+      "dim": 96,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 43.41900183150183,
+      "speedup_vs_scalar": 3.710378678668862
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "avx2-fma",
+      "dim": 96,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 28.31870421245421,
+      "speedup_vs_scalar": 5.688852760919707
+    },
+    {
+      "op": "dot",
+      "kernels": "scalar",
+      "dim": 96,
+      "pool": "cold",
+      "pool_rows": 43690,
+      "ns_per_call": 163.21700617990388,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "dot",
+      "kernels": "autovec",
+      "dim": 96,
+      "pool": "cold",
+      "pool_rows": 43690,
+      "ns_per_call": 90.9157473105974,
+      "speedup_vs_scalar": 1.7952556186146955
+    },
+    {
+      "op": "dot",
+      "kernels": "avx2-fma",
+      "dim": 96,
+      "pool": "cold",
+      "pool_rows": 43690,
+      "ns_per_call": 70.1799267566949,
+      "speedup_vs_scalar": 2.3256935953461024
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "scalar",
+      "dim": 96,
+      "pool": "cold",
+      "pool_rows": 43690,
+      "ns_per_call": 159.90283817807278,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "autovec",
+      "dim": 96,
+      "pool": "cold",
+      "pool_rows": 43690,
+      "ns_per_call": 74.09697871366446,
+      "speedup_vs_scalar": 2.158021028036661
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "avx2-fma",
+      "dim": 96,
+      "pool": "cold",
+      "pool_rows": 43690,
+      "ns_per_call": 59.53254749370566,
+      "speedup_vs_scalar": 2.6859733861545103
+    },
+    {
+      "op": "dot",
+      "kernels": "scalar",
+      "dim": 128,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 229.44744873046875,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "dot",
+      "kernels": "autovec",
+      "dim": 128,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 49.044921875,
+      "speedup_vs_scalar": 4.678312044522321
+    },
+    {
+      "op": "dot",
+      "kernels": "avx2-fma",
+      "dim": 128,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 34.59423828125,
+      "speedup_vs_scalar": 6.632533627856427
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "scalar",
+      "dim": 128,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 173.0738525390625,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "autovec",
+      "dim": 128,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 41.208251953125,
+      "speedup_vs_scalar": 4.199980448962906
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "avx2-fma",
+      "dim": 128,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 21.778778076171875,
+      "speedup_vs_scalar": 7.946903721307593
+    },
+    {
+      "op": "dot",
+      "kernels": "scalar",
+      "dim": 128,
+      "pool": "cold",
+      "pool_rows": 32768,
+      "ns_per_call": 170.90960693359375,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "dot",
+      "kernels": "autovec",
+      "dim": 128,
+      "pool": "cold",
+      "pool_rows": 32768,
+      "ns_per_call": 77.89755249023438,
+      "speedup_vs_scalar": 2.194030511485195
+    },
+    {
+      "op": "dot",
+      "kernels": "avx2-fma",
+      "dim": 128,
+      "pool": "cold",
+      "pool_rows": 32768,
+      "ns_per_call": 63.85186767578125,
+      "speedup_vs_scalar": 2.6766579139300424
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "scalar",
+      "dim": 128,
+      "pool": "cold",
+      "pool_rows": 32768,
+      "ns_per_call": 198.4227294921875,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "autovec",
+      "dim": 128,
+      "pool": "cold",
+      "pool_rows": 32768,
+      "ns_per_call": 86.22897338867188,
+      "speedup_vs_scalar": 2.3011143667199776
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "avx2-fma",
+      "dim": 128,
+      "pool": "cold",
+      "pool_rows": 32768,
+      "ns_per_call": 74.05447387695312,
+      "speedup_vs_scalar": 2.6794158287030876
+    },
+    {
+      "op": "dot",
+      "kernels": "scalar",
+      "dim": 384,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 538.7440432551319,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "dot",
+      "kernels": "autovec",
+      "dim": 384,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 86.51933651026393,
+      "speedup_vs_scalar": 6.22686286078049
+    },
+    {
+      "op": "dot",
+      "kernels": "avx2-fma",
+      "dim": 384,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 54.93016862170088,
+      "speedup_vs_scalar": 9.807798824820903
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "scalar",
+      "dim": 384,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 534.2014296187683,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "autovec",
+      "dim": 384,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 87.64635263929618,
+      "speedup_vs_scalar": 6.094964747902806
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "avx2-fma",
+      "dim": 384,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 54.12692448680352,
+      "speedup_vs_scalar": 9.86942145122267
+    },
+    {
+      "op": "dot",
+      "kernels": "scalar",
+      "dim": 384,
+      "pool": "cold",
+      "pool_rows": 10922,
+      "ns_per_call": 473.0313129463468,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "dot",
+      "kernels": "autovec",
+      "dim": 384,
+      "pool": "cold",
+      "pool_rows": 10922,
+      "ns_per_call": 209.90917414392968,
+      "speedup_vs_scalar": 2.253504711623517
+    },
+    {
+      "op": "dot",
+      "kernels": "avx2-fma",
+      "dim": 384,
+      "pool": "cold",
+      "pool_rows": 10922,
+      "ns_per_call": 171.23493865592383,
+      "speedup_vs_scalar": 2.762469602636684
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "scalar",
+      "dim": 384,
+      "pool": "cold",
+      "pool_rows": 10922,
+      "ns_per_call": 545.2219373741073,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "autovec",
+      "dim": 384,
+      "pool": "cold",
+      "pool_rows": 10922,
+      "ns_per_call": 237.46877861197584,
+      "speedup_vs_scalar": 2.2959731403891217
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "avx2-fma",
+      "dim": 384,
+      "pool": "cold",
+      "pool_rows": 10922,
+      "ns_per_call": 190.73786852224868,
+      "speedup_vs_scalar": 2.8584881523435377
+    },
+    {
+      "op": "dot",
+      "kernels": "scalar",
+      "dim": 768,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 931.6224264705883,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "dot",
+      "kernels": "autovec",
+      "dim": 768,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 139.39136029411765,
+      "speedup_vs_scalar": 6.683501936596733
+    },
+    {
+      "op": "dot",
+      "kernels": "avx2-fma",
+      "dim": 768,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 85.81709558823529,
+      "speedup_vs_scalar": 10.855907206888796
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "scalar",
+      "dim": 768,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 920.0042279411765,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "autovec",
+      "dim": 768,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 148.7733455882353,
+      "speedup_vs_scalar": 6.183931834721936
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "avx2-fma",
+      "dim": 768,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 84.44705882352942,
+      "speedup_vs_scalar": 10.89444962036779
+    },
+    {
+      "op": "dot",
+      "kernels": "scalar",
+      "dim": 768,
+      "pool": "cold",
+      "pool_rows": 5461,
+      "ns_per_call": 1145.0210584142098,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "dot",
+      "kernels": "autovec",
+      "dim": 768,
+      "pool": "cold",
+      "pool_rows": 5461,
+      "ns_per_call": 459.9161325764512,
+      "speedup_vs_scalar": 2.4896301245181363
+    },
+    {
+      "op": "dot",
+      "kernels": "avx2-fma",
+      "dim": 768,
+      "pool": "cold",
+      "pool_rows": 5461,
+      "ns_per_call": 380.6009888298846,
+      "speedup_vs_scalar": 3.008455290498455
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "scalar",
+      "dim": 768,
+      "pool": "cold",
+      "pool_rows": 5461,
+      "ns_per_call": 1177.2814502838307,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "autovec",
+      "dim": 768,
+      "pool": "cold",
+      "pool_rows": 5461,
+      "ns_per_call": 505.1201245193188,
+      "speedup_vs_scalar": 2.330695993164304
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "avx2-fma",
+      "dim": 768,
+      "pool": "cold",
+      "pool_rows": 5461,
+      "ns_per_call": 401.4358176158213,
+      "speedup_vs_scalar": 2.932676653707325
+    },
+    {
+      "op": "dot",
+      "kernels": "scalar",
+      "dim": 1536,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 2002.8452205882354,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "dot",
+      "kernels": "autovec",
+      "dim": 1536,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 285.2080882352941,
+      "speedup_vs_scalar": 7.022399795814718
+    },
+    {
+      "op": "dot",
+      "kernels": "avx2-fma",
+      "dim": 1536,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 163.95845588235295,
+      "speedup_vs_scalar": 12.215565277251455
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "scalar",
+      "dim": 1536,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 1805.6672794117646,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "autovec",
+      "dim": 1536,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 279.48198529411764,
+      "speedup_vs_scalar": 6.460764465772418
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "avx2-fma",
+      "dim": 1536,
+      "pool": "hot",
+      "pool_rows": 32,
+      "ns_per_call": 153.81323529411765,
+      "speedup_vs_scalar": 11.739349191628502
+    },
+    {
+      "op": "dot",
+      "kernels": "scalar",
+      "dim": 1536,
+      "pool": "cold",
+      "pool_rows": 2730,
+      "ns_per_call": 1972.7238095238095,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "dot",
+      "kernels": "autovec",
+      "dim": 1536,
+      "pool": "cold",
+      "pool_rows": 2730,
+      "ns_per_call": 712.1333333333333,
+      "speedup_vs_scalar": 2.770160751063204
+    },
+    {
+      "op": "dot",
+      "kernels": "avx2-fma",
+      "dim": 1536,
+      "pool": "cold",
+      "pool_rows": 2730,
+      "ns_per_call": 556.0827838827839,
+      "speedup_vs_scalar": 3.5475362062991644
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "scalar",
+      "dim": 1536,
+      "pool": "cold",
+      "pool_rows": 2730,
+      "ns_per_call": 2375.5776556776555,
+      "speedup_vs_scalar": 1.0
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "autovec",
+      "dim": 1536,
+      "pool": "cold",
+      "pool_rows": 2730,
+      "ns_per_call": 813.4351648351649,
+      "speedup_vs_scalar": 2.920426554412661
+    },
+    {
+      "op": "l2_sq",
+      "kernels": "avx2-fma",
+      "dim": 1536,
+      "pool": "cold",
+      "pool_rows": 2730,
+      "ns_per_call": 727.9791208791208,
+      "speedup_vs_scalar": 3.2632497108005856
+    }
+  ]
+}

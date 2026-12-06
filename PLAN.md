@@ -56,10 +56,11 @@ No number goes here unless it came from a stored file under `bench/results/`.
 - [x] `vexa-sim` `SimFs` and crash-at-every-operation sweeps for both policies; mutation check of the tests
 - [x] `docs/M04-wal-engine.md`, FORMAT (WAL, manifest, tombstones); B001 found and fixed
 
-### M5 Full engine features
-- [ ] Payload indexes (keyword, integer, float range, bool), filter language + parser
-- [ ] Query planner with stats: pre-filter brute force vs filtered HNSW vs post-filter, explain output
-- [ ] Filtered-search tests against brute force at many selectivities
+### M5 Full engine features (done)
+- [x] Payload indexes (keyword incl. ranges, numeric, bool; durable `create_index`), filter language + parser (D020, D021)
+- [x] Query planner with estimates (exact count, superset bound, sample): brute force vs widened filtered HNSW, fallback, explain output (D022)
+- [x] Filtered-search tests against brute force at many selectivities; index-vs-evaluator property test; crash sweeps include indexes
+- [x] Filtered benchmark (`vexa-bench filtered`); B002 and B003 found and fixed; `docs/M05-filters-planner.md`
 
 ### M6 Concurrency, background workers, compaction
 - [ ] arc-swap snapshots, background seal/build, size-tiered compaction, deferred file deletion, backpressure, shutdown, shuttle tests
@@ -99,7 +100,12 @@ No number goes here unless it came from a stored file under `bench/results/`.
 - M2 (synthetic clustered 100k x 128, M=16, efc=200, machine under other load): build 30.5 s;
   recall@10 0.995 at ef=64 (6.1k QPS single thread, p99 256 us), 0.999 at ef=128.
 - M4: crash sweeps, 200 seeds: 76,806 (`Always`) + 69,840 (`Never`) crash points, all passing
-  (after fixing B001, which the 40-seed sweep found). No performance numbers (fsync throughput and recovery time are M11).
+  (after fixing B001, which the 40-seed sweep found). No performance numbers (fsync
+  throughput and recovery time are M11).
+- M5 (`bench/results/filtered-100000x64.md`, 100k x 64, 2 segments, k=10, ef=64, one thread):
+  unfiltered 5.1k QPS, recall@10 0.998; indexed filter at 0.1% selectivity 44.8k QPS and at 1%
+  19.2k QPS, recall 1.0 (brute-force plans); at 50% 1.8k QPS, recall 1.0 (filtered HNSW);
+  unindexed selective filters ~30 QPS (JSON parse per row).
 
 ## Not done
 
