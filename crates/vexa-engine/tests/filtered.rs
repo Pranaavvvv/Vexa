@@ -34,6 +34,7 @@ fn fixture() -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let opts = DbOptions {
         seal_threshold: 5_000,
+        background: false,
         ..DbOptions::default()
     };
     let db = Database::open(Arc::new(RealFs), dir.path(), opts.clone()).unwrap();

@@ -14,9 +14,12 @@ pub mod payload_index;
 pub mod planner;
 pub mod rowset;
 pub mod segment;
+mod sync;
 pub mod tombstones;
 
-pub use db::{CollectionInfo, Database, Hit, Point, Record, RecoveryReport, SearchRequest};
+pub use db::{
+    CollectionInfo, Database, Hit, MaintenanceJob, Point, Record, RecoveryReport, SearchRequest,
+};
 pub use error::{EngineError, EngineResult};
 pub use filter::Filter;
 pub use options::{CollectionConfig, DbOptions, FsyncPolicy};

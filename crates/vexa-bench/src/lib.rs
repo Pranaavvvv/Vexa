@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ann;
+pub mod concurrent;
 pub mod env;
 pub mod filtered;
 pub mod io;

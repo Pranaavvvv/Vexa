@@ -16,8 +16,15 @@ thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rayon.workspace = true
+shuttle = { workspace = true, optional = true }
+
+[features]
+# Swap the engine's locks and threads for shuttle's, for randomized schedule testing
+# (`cargo test -p vexa-engine --features shuttle --test shuttle`).
+shuttle = ["dep:shuttle"]
 
 [dev-dependencies]
+vexa-sim.workspace = true
 tempfile.workspace = true
 proptest.workspace = true
 

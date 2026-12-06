@@ -107,23 +107,27 @@ impl Growing {
         (0..self.len() as u32).filter(|&r| !self.is_deleted(r))
     }
 
-    /// Exact top-k over live rows matching `filter`.
+    /// Exact top-k over live rows matching `filter`, skipping rows set in `extra_deleted`
+    /// (deletions made after these rows were frozen).
     pub fn search(
         &self,
         dist: &Distance,
         q: &[f32],
         k: usize,
         filter: Option<&crate::filter::Filter>,
+        extra_deleted: Option<&[bool]>,
     ) -> Vec<Neighbor> {
         if self.live == 0 {
             return Vec::new();
         }
         let pred = |r: u32| {
             !self.deleted[r as usize]
+                && extra_deleted.is_none_or(|d| !d[r as usize])
                 && filter.is_none_or(|f| f.matches(self.parsed[r as usize].as_ref()))
         };
         let f: Option<&(dyn Fn(u32) -> bool + Sync)> =
-            (self.live < self.len() || filter.is_some()).then_some(&pred);
+            (self.live < self.len() || filter.is_some() || extra_deleted.is_some())
+                .then_some(&pred);
         exact_top_k(dist, &self.vectors, q, k, f)
     }
 }

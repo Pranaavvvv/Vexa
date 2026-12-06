@@ -2,6 +2,9 @@
 //! mutating filesystem operation in turn, recover, and check the recovered state against a
 //! model of the acknowledged operations.
 //!
+//! Seal and compaction jobs are begun, interleaved with writes, drops and checkpoints, and run
+//! later, so every crash point of a job installing over concurrent changes is covered.
+//!
 //! Scale with `VEXA_CRASH_SEEDS` (default 6 seeds per policy).
 
 use serde_json::{Value, json};
@@ -13,8 +16,8 @@ use vexa_engine::manifest::Manifest;
 use vexa_engine::segment::parse_segment_file_name;
 use vexa_engine::tombstones;
 use vexa_engine::{
-    CollectionConfig, Database, DbOptions, Filter, FsyncPolicy, IndexKind, Metric, Point, PointId,
-    SearchRequest,
+    CollectionConfig, Database, DbOptions, Filter, FsyncPolicy, IndexKind, MaintenanceJob, Metric,
+    Point, PointId, SearchRequest,
 };
 use vexa_sim::SimFs;
 use vexa_storage::Fs;
@@ -31,6 +34,14 @@ enum Action {
     Checkpoint,
     Flush,
     CreateIndex(&'static str),
+    /// Begin a seal job (frozen rows stay searchable; writes continue).
+    BeginSeal(&'static str),
+    /// Begin a compaction job chosen by the policy.
+    BeginCompact(&'static str),
+    /// Build and install every begun job, oldest first.
+    FinishJobs,
+    /// Compact synchronously until the policy finds nothing.
+    Compact(&'static str),
 }
 
 type Coll = BTreeMap<PointId, (Vec<f32>, Option<Value>)>;
@@ -59,7 +70,13 @@ impl Model {
                     c.remove(id);
                 }
             }
-            Action::Checkpoint | Action::Flush | Action::CreateIndex(_) => {}
+            Action::Checkpoint
+            | Action::Flush
+            | Action::CreateIndex(_)
+            | Action::BeginSeal(_)
+            | Action::BeginCompact(_)
+            | Action::FinishJobs
+            | Action::Compact(_) => {}
         }
     }
 
@@ -91,7 +108,7 @@ fn workload(seed: u64, len: usize) -> Vec<Action> {
             } else {
                 continue;
             }
-        } else if r < 55 {
+        } else if r < 50 {
             let n = 1 + rng.below(4) as usize;
             let pts = (0..n)
                 .map(|_| {
@@ -113,14 +130,22 @@ fn workload(seed: u64, len: usize) -> Vec<Action> {
                 })
                 .collect();
             Action::Upsert(name, pts)
-        } else if r < 75 {
+        } else if r < 68 {
             let n = 1 + rng.below(3) as usize;
             Action::Delete(name, (0..n).map(|_| PointId::Num(rng.below(30))).collect())
-        } else if r < 87 {
+        } else if r < 77 {
             Action::Checkpoint
-        } else if r < 92 {
+        } else if r < 81 {
             Action::Flush
-        } else if r < 95 {
+        } else if r < 86 {
+            Action::BeginSeal(name)
+        } else if r < 89 {
+            Action::BeginCompact(name)
+        } else if r < 94 {
+            Action::FinishJobs
+        } else if r < 96 {
+            Action::Compact(name)
+        } else if r < 98 {
             Action::Drop(name)
         } else {
             Action::CreateIndex(name)
@@ -139,11 +164,44 @@ fn opts(policy: FsyncPolicy) -> DbOptions {
         auto_seal: true,
         wal_roll_bytes: 600,
         min_graph_rows: 8,
+        // deterministic: seals and compactions run inside the calls that trigger them
+        background: false,
+        max_unsealed_rows: 1_000,
+        compaction_fanin: 3,
+        ..DbOptions::default()
     }
 }
 
-fn exec(db: &Database, a: &Action) -> Result<(), vexa_engine::EngineError> {
+#[derive(Default)]
+struct Jobs {
+    pending: Vec<MaintenanceJob>,
+    /// Compaction jobs begun (a clean run must exercise some).
+    compactions: usize,
+}
+
+fn exec(db: &Database, a: &Action, jobs: &mut Jobs) -> Result<(), vexa_engine::EngineError> {
     match a {
+        Action::BeginSeal(n) => {
+            jobs.pending.extend(db.begin_seal(n)?);
+            Ok(())
+        }
+        Action::BeginCompact(n) => {
+            if let Some(j) = db.begin_compaction(n)? {
+                jobs.compactions += 1;
+                jobs.pending.push(j);
+            }
+            Ok(())
+        }
+        Action::FinishJobs => {
+            for j in std::mem::take(&mut jobs.pending) {
+                db.run_job(j)?;
+            }
+            Ok(())
+        }
+        Action::Compact(n) => {
+            jobs.compactions += db.compact(n)?;
+            Ok(())
+        }
         Action::Create(n) => db.create_collection(n, CollectionConfig::new(DIM, Metric::L2)),
         Action::Drop(n) => db.drop_collection(n),
         Action::Upsert(n, pts) => db.upsert(n, pts.clone()).map(|_| ()),
@@ -161,6 +219,7 @@ struct Outcome {
     durable_from: usize,
     /// The action that failed (crash), if any.
     inflight: Option<Action>,
+    compactions: usize,
 }
 
 fn run(fs: &SimFs, actions: &[Action], policy: FsyncPolicy) -> Outcome {
@@ -168,13 +227,17 @@ fn run(fs: &SimFs, actions: &[Action], policy: FsyncPolicy) -> Outcome {
         states: vec![Model::default()],
         durable_from: 0,
         inflight: None,
+        compactions: 0,
     };
     let Ok(db) = Database::open(Arc::new(fs.clone()), DIR, opts(policy)) else {
         return out;
     };
     let mut model = Model::default();
+    let mut jobs = Jobs::default();
     for a in actions {
-        if let Err(_e) = exec(&db, a) {
+        let r = exec(&db, a, &mut jobs);
+        out.compactions = jobs.compactions;
+        if let Err(_e) = r {
             out.inflight = Some(a.clone());
             return out;
         }
@@ -265,12 +328,14 @@ fn seeds() -> u64 {
 #[allow(clippy::print_stderr)]
 fn crash_sweep(policy: FsyncPolicy, seed_base: u64) {
     let mut crash_points = 0u64;
+    let mut compactions = 0usize;
     for seed in 0..seeds() {
         let actions = workload(seed_base + seed, 45);
         // Count the filesystem operations of a clean run.
         let clean = SimFs::new(seed);
         let o = run(&clean, &actions, policy);
         assert!(o.inflight.is_none(), "clean run fails");
+        compactions += o.compactions;
         let total = clean.ops();
         for crash_at in 1..=total {
             crash_points += 1;
@@ -315,10 +380,11 @@ fn crash_sweep(policy: FsyncPolicy, seed_base: u64) {
         }
     }
     eprintln!(
-        "{policy:?}: {crash_points} crash points over {} seeds",
+        "{policy:?}: {crash_points} crash points over {} seeds ({compactions} explicit compactions)",
         seeds()
     );
     assert!(crash_points > 100, "only {crash_points} crash points");
+    assert!(compactions > 0, "no compaction job ran in the clean runs");
 }
 
 #[test]

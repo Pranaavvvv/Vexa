@@ -1,19 +1,30 @@
-//! The database: catalog, write path with group commit, checkpoints and recovery.
+//! The database: catalog, write path with group commit, checkpoints, background maintenance
+//! and recovery.
 //!
-//! Lock order is always `sync` -> `wal` -> `state`.
+//! Lock order is always `maint` -> `compaction` -> `sync` -> `wal` -> `state`.
+//! * `maint` serializes seal runs (the sealer thread, inline seals, checkpoint);
+//!   `compaction` serializes compaction runs (the compactor thread, `compact`, the compaction
+//!   step of checkpoint). Seal and compaction jobs install independently. A job itself runs in three steps: *begin* (under `wal` and `state`, cheap:
+//!   freeze rows or snapshot segments), *build* (no engine lock: HNSW graph and segment file)
+//!   and *install* (under `sync`, `wal` and `state`: tombstones, manifest, in-memory swap), so
+//!   writes and searches continue while segments are built (D023).
 //! * `wal` serializes sequence assignment and appends, and holds the catalog view that writes
 //!   are validated against, so validation and logging are atomic.
 //! * `sync` is held by whoever is making the log durable and applying the ops it covers, so ops
 //!   are applied to `state` in sequence order and only once durable (policy `Always`).
-//! * `state` is the queryable in-memory state; searches take it shared.
+//! * `state` is the queryable in-memory state; searches take it shared. Everything that
+//!   changes it also holds `wal`.
 //!
 //! Any I/O error on the write path poisons the database: later writes fail with `unavailable`
 //! until it is reopened (after a failed fsync the page cache can no longer be trusted, D017).
 
 use crate::collection::{Collection, Loc, SealedSegment};
+
+mod maintenance;
+mod worker;
+
 use crate::error::{EngineError, EngineResult};
 use crate::filter::{Filter, valid_field};
-use crate::growing::Growing;
 use crate::manifest::{CollectionEntry, Manifest, SegmentEntry};
 use crate::ops::{Op, PreparedPoint};
 use crate::options::{
@@ -21,17 +32,14 @@ use crate::options::{
 };
 use crate::payload_index::IndexKind;
 use crate::planner::Explain;
-use crate::segment::{
-    Segment, SegmentData, Verify, open_referenced, parse_segment_file_name, segment_file_name,
-    write_segment,
-};
+use crate::segment::{Verify, open_referenced, parse_segment_file_name, segment_file_name};
+use crate::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard, TryLockError};
 use crate::tombstones::{self, Tombstones};
+pub use maintenance::MaintenanceJob;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, RwLock, RwLockReadGuard, RwLockWriteGuard};
-use vexa_core::{AlignedVectors, PointId, VexaError};
-use vexa_index::HnswGraph;
-use vexa_storage::fs::write_atomic;
+use std::sync::Arc;
+use vexa_core::{PointId, VexaError};
 use vexa_storage::wal::{self, WalWriter};
 use vexa_storage::{Fs, StorageError};
 
@@ -138,6 +146,8 @@ pub struct CollectionInfo {
     pub segments: usize,
     /// Rows in the growing segment (including replaced or deleted ones).
     pub growing_rows: usize,
+    /// Live rows a seal job is turning into a segment.
+    pub sealing_rows: usize,
     /// Deleted rows still held by sealed segments.
     pub deleted_rows: usize,
     /// Indexed payload fields.
@@ -176,11 +186,18 @@ struct WalState {
     /// Logged but not yet durable+applied (policy `Always`), in sequence order.
     pending: VecDeque<(u64, Op)>,
     poisoned: Option<String>,
+    /// `shutdown` was called.
+    closed: bool,
     catalog: HashMap<String, CatalogEntry>,
 }
 
 impl WalState {
     fn check(&self) -> EngineResult<()> {
+        if self.closed {
+            return Err(EngineError::Unavailable(
+                "the database was shut down".into(),
+            ));
+        }
         match &self.poisoned {
             None => Ok(()),
             Some(why) => Err(EngineError::Unavailable(format!(
@@ -265,9 +282,8 @@ impl State {
                     config: c.config.clone(),
                     persisted_upto: c.persisted_upto,
                     segments: c
-                        .segments
-                        .iter()
-                        .map(|s| SegmentEntry {
+                        .sealed()
+                        .map(|(_, s)| SegmentEntry {
                             id: s.id(),
                             rows: s.seg.len() as u64,
                             deleted: s.persisted_deleted as u64,
@@ -292,16 +308,25 @@ struct Inner {
     fs: Arc<dyn Fs>,
     dir: PathBuf,
     opts: DbOptions,
+    /// Serializes seal runs.
+    maint: Mutex<()>,
+    /// Serializes compaction runs.
+    compaction: Mutex<()>,
     /// Highest durable sequence number.
     sync: Mutex<u64>,
     wal: Mutex<WalState>,
     state: RwLock<State>,
+    signals: worker::Signals,
 }
 
-/// An open database. Cheap to clone; all clones share one instance.
+/// An open database. Cheap to clone; all clones share one instance. Dropping the last clone
+/// stops the background worker (waiting for a job in progress) and flushes the log.
 #[derive(Debug, Clone)]
 pub struct Database {
     inner: Arc<Inner>,
+    /// Present in handles given to users (not in the worker's own handle): the last one to
+    /// drop stops the worker.
+    guard: Option<Arc<worker::Guard>>,
 }
 
 fn poisoned_lock() -> EngineError {
@@ -372,6 +397,7 @@ impl Database {
         dir: impl AsRef<Path>,
         opts: DbOptions,
     ) -> EngineResult<(Database, RecoveryReport)> {
+        opts.validate()?;
         let dir = dir.as_ref().to_path_buf();
         fs.create_dir_all(&dir)?;
         let mut report = RecoveryReport::default();
@@ -448,7 +474,7 @@ impl Database {
         let referenced: HashSet<u64> = st
             .collections
             .values()
-            .flat_map(|c| c.segments.iter().map(SealedSegment::id))
+            .flat_map(|c| c.sealed().map(|(_, s)| s.id()))
             .collect();
         for name in fs.list(&dir)? {
             let orphan = name.ends_with(".tmp")
@@ -479,23 +505,49 @@ impl Database {
                 )
             })
             .collect();
-        let inner = Inner {
+        let background = opts.background || matches!(opts.fsync, FsyncPolicy::Interval { .. });
+        let inner = Arc::new(Inner {
             fs,
             dir,
             opts,
+            maint: Mutex::new(()),
+            compaction: Mutex::new(()),
             sync: Mutex::new(last),
             wal: Mutex::new(WalState {
                 writer,
                 next_seq,
                 pending: VecDeque::new(),
                 poisoned: None,
+                closed: false,
                 catalog,
             }),
             state: RwLock::new(st),
-        };
+            signals: worker::Signals::default(),
+        });
+        let mut roles = Vec::new();
+        if background {
+            roles.push(worker::Role::Sealer);
+        }
+        if inner.opts.background && inner.opts.compaction {
+            roles.push(worker::Role::Compactor);
+        }
+        let mut threads = Vec::new();
+        for role in roles {
+            match worker::spawn(inner.clone(), role) {
+                Ok(t) => threads.push(t),
+                Err(e) => {
+                    worker::Guard::new(inner.clone(), threads).stop();
+                    return Err(EngineError::Unavailable(format!(
+                        "cannot start a background thread: {e}"
+                    )));
+                }
+            }
+        }
+        let guard = worker::Guard::new(inner.clone(), threads);
         Ok((
             Database {
-                inner: Arc::new(inner),
+                inner,
+                guard: Some(Arc::new(guard)),
             },
             report,
         ))
@@ -577,11 +629,12 @@ impl Database {
             name: c.name.clone(),
             config: c.config.clone(),
             points: c.len(),
-            segments: c.segments.len(),
+            segments: c.sealed().count(),
             growing_rows: c.growing.len(),
-            deleted_rows: c.segments.iter().map(|s| s.tomb.count()).sum(),
+            sealing_rows: c.frozen.as_ref().map_or(0, |f| f.live()),
+            deleted_rows: c.sealed().map(|(_, s)| s.tomb.count()).sum(),
             indexes: c.indexes.clone(),
-            index_bytes: c.segments.iter().map(|s| s.index.memory_bytes()).sum(),
+            index_bytes: c.sealed().map(|(_, s)| s.index.memory_bytes()).sum(),
             persisted_upto: c.persisted_upto,
         })
     }
@@ -630,11 +683,7 @@ impl Database {
             st.apply(s, o);
         }
         let dropped: Vec<u64> = match &op {
-            Op::Drop { id } => st.collections[id]
-                .segments
-                .iter()
-                .map(SealedSegment::id)
-                .collect(),
+            Op::Drop { id } => st.collections[id].sealed().map(|(_, s)| s.id()).collect(),
             _ => Vec::new(),
         };
         st.apply(seq, op);
@@ -687,7 +736,7 @@ impl Database {
                 points,
             },
         )?;
-        self.maybe_seal(e.id)?;
+        self.after_upsert(e.id)?;
         Ok(seq)
     }
 
@@ -700,14 +749,19 @@ impl Database {
             id.validate()?;
         }
         let e = self.lookup(collection)?;
-        self.submit(
+        let seq = self.submit(
             collection,
             e.id,
             Op::Delete {
                 collection: e.id,
                 ids,
             },
-        )
+        )?;
+        if self.inner.opts.background && self.inner.opts.compaction {
+            // deletions can make a segment worth rewriting
+            self.inner.signals.wake(worker::Role::Compactor);
+        }
+        Ok(seq)
     }
 
     fn submit(&self, name: &str, cid: u64, op: Op) -> EngineResult<u64> {
@@ -725,7 +779,7 @@ impl Database {
             }
             w.next_seq += 1;
             match inner.opts.fsync {
-                FsyncPolicy::Never => {
+                FsyncPolicy::Never | FsyncPolicy::Interval { .. } => {
                     write(&inner.state)?.apply(seq, op);
                     return Ok(seq);
                 }
@@ -794,6 +848,25 @@ impl Database {
     /// Flushes and closes this handle. Other clones stay usable.
     pub fn close(self) -> EngineResult<()> {
         self.flush()
+    }
+
+    /// Stops background work (waiting for a job in progress), flushes the log and refuses
+    /// further writes from every handle. Reads keep working. Idempotent.
+    pub fn shutdown(&self) -> EngineResult<()> {
+        if let Some(g) = &self.guard {
+            g.stop();
+        }
+        let _m = lock(&self.inner.maint)?;
+        let mut durable = lock(&self.inner.sync)?;
+        let mut w = lock(&self.inner.wal)?;
+        if w.closed {
+            return Ok(());
+        }
+        let r = w
+            .check()
+            .and_then(|()| self.sync_locked(&mut durable, &mut w));
+        w.closed = true;
+        r
     }
 
     // ------------------------------------------------------------------ reads
@@ -869,188 +942,149 @@ impl Database {
 
     // ------------------------------------------------------------- checkpoint
 
-    fn maybe_seal(&self, cid: u64) -> EngineResult<()> {
-        if !self.inner.opts.auto_seal {
+    /// Seals and backpressure after an upsert into collection `cid`.
+    fn after_upsert(&self, cid: u64) -> EngineResult<()> {
+        let opts = &self.inner.opts;
+        if !opts.auto_seal {
             return Ok(());
         }
-        let full = read(&self.inner.state)?
-            .collections
-            .get(&cid)
-            .is_some_and(|c| c.growing.len() >= self.inner.opts.seal_threshold);
-        if full { self.seal(Some(cid)) } else { Ok(()) }
-    }
-
-    /// Seals every collection's growing rows into segments, persists tombstones, and removes
-    /// WAL files the manifest no longer needs.
-    pub fn checkpoint(&self) -> EngineResult<()> {
-        self.seal(None)
-    }
-
-    /// Seals one collection.
-    pub fn seal_collection(&self, name: &str) -> EngineResult<()> {
-        let id = self.lookup(name)?.id;
-        self.seal(Some(id))
-    }
-
-    fn seal(&self, only: Option<u64>) -> EngineResult<()> {
-        let inner = &*self.inner;
-        let (fs, dir) = (&*inner.fs, &*inner.dir);
-        let mut durable = lock(&inner.sync)?;
-        let mut w = lock(&inner.wal)?;
-        w.check()?;
-        self.sync_locked(&mut durable, &mut w)?;
-        // Writers are blocked (we hold `wal`) and nothing is pending, so the state is frozen
-        // while files are written; searches continue under the shared lock.
-        let st = read(&inner.state)?;
-        let targets: Vec<u64> = st
-            .collections
-            .values()
-            .filter(|c| c.dirty() && only.is_none_or(|id| id == c.id))
-            .map(|c| c.id)
-            .collect();
-        if targets.is_empty() {
+        let (growing, unsealed) = match read(&self.inner.state)?.collections.get(&cid) {
+            Some(c) => (
+                c.growing.len(),
+                c.growing.len() + c.frozen.as_ref().map_or(0, |f| f.rows.len()),
+            ),
+            None => return Ok(()),
+        };
+        if growing < opts.seal_threshold {
             return Ok(());
         }
-        let mut next_segment_id = st.next_segment_id;
-        let mut new_segments: Vec<(u64, Segment)> = Vec::new();
-        let mut tombs: Vec<(u64, usize, usize)> = Vec::new();
-        for &cid in &targets {
-            let c = &st.collections[&cid];
-            for (si, s) in c.segments.iter().enumerate() {
-                if s.tomb.count() != s.persisted_deleted {
-                    let path = dir.join(tombstones::file_name(s.id()));
-                    if let Err(e) = write_atomic(fs, &path, &s.tomb.encode(s.id())) {
-                        return Err(w.poison(e));
-                    }
-                    tombs.push((cid, si, s.tomb.count()));
-                }
-            }
-            if c.growing.live() > 0 {
-                let sid = next_segment_id;
-                next_segment_id += 1;
-                match self.write_growing(c, sid) {
-                    Ok(seg) => new_segments.push((cid, seg)),
-                    Err(e) => return Err(w.poison(e)),
-                }
-            }
+        if !opts.background {
+            // Inline: seal now, unless another thread is already maintaining.
+            let _m = match self.inner.maint.try_lock() {
+                Ok(g) => g,
+                Err(TryLockError::WouldBlock) => return Ok(()),
+                Err(TryLockError::Poisoned(_)) => return Err(poisoned_lock()),
+            };
+            return self.seal_and_compact(cid);
         }
-        let applied = st.applied;
-        // Collections that seal now, or have nothing unpersisted, are persisted up to `applied`.
-        let persisted: Vec<u64> = st
-            .collections
-            .values()
-            .filter(|c| targets.contains(&c.id) || !c.dirty())
-            .map(|c| c.id)
-            .collect();
-        let mut m = st.manifest();
-        m.generation += 1;
-        m.next_segment_id = next_segment_id;
-        for ce in &mut m.collections {
-            if persisted.contains(&ce.id) {
-                ce.persisted_upto = applied;
-            }
-            for &(cid, si, n) in &tombs {
-                if cid == ce.id {
-                    ce.segments[si].deleted = n as u64;
-                }
-            }
-            for (cid, seg) in &new_segments {
-                if *cid == ce.id {
-                    ce.segments.push(SegmentEntry {
-                        id: seg.meta().segment_id,
-                        rows: seg.len() as u64,
-                        deleted: 0,
-                    });
-                }
-            }
-        }
-        drop(st);
-        if let Err(e) = m.store(fs, dir) {
-            return Err(w.poison(e));
-        }
-
-        // The manifest is durable: install the new state.
-        let mut st = write(&inner.state)?;
-        st.generation = m.generation;
-        st.next_segment_id = next_segment_id;
-        st.manifest_seq = m.seq;
-        for (cid, si, n) in tombs {
-            if let Some(c) = st.collections.get_mut(&cid) {
-                c.segments[si].persisted_deleted = n;
-            }
-        }
-        for cid in persisted {
-            if let Some(c) = st.collections.get_mut(&cid) {
-                c.persisted_upto = applied;
-            }
-        }
-        for (cid, seg) in new_segments {
-            let c = st.collections.get_mut(&cid).expect("collection exists");
-            let si = c.segments.len() as u32;
-            let moved: Vec<(PointId, u32)> = c
-                .growing
-                .live_rows()
-                .enumerate()
-                .map(|(i, r)| (c.growing.id(r).clone(), i as u32))
-                .collect();
-            for (id, row) in moved {
-                c.map.insert(id, Loc::Sealed(si, row));
-            }
-            let tomb = Tombstones::new(seg.len());
-            let sealed = SealedSegment::new(seg, tomb, &c.indexes);
-            c.segments.push(sealed);
-        }
-        for &cid in &targets {
-            if let Some(c) = st.collections.get_mut(&cid) {
-                c.growing = Growing::new(c.config.dim);
-            }
-        }
-        let floor = st.wal_floor();
-        drop(st);
-
-        // Start a new log file so the old ones can go.
-        if w.writer.last_seq().is_some() {
-            match WalWriter::create(inner.fs.clone(), dir, w.next_seq, inner.opts.wal_roll_bytes) {
-                Ok(nw) => w.writer = nw,
-                Err(e) => return Err(w.poison(e)),
-            }
-        }
-        if let Err(e) = wal::remove_obsolete(fs, dir, floor) {
-            return Err(w.poison(e));
+        self.inner.signals.wake(worker::Role::Sealer);
+        if unsealed >= opts.max_unsealed_rows {
+            self.backpressure(cid)?;
         }
         Ok(())
     }
 
-    fn write_growing(&self, c: &Collection, sid: u64) -> Result<Segment, StorageError> {
-        let (fs, dir) = (&*self.inner.fs, &*self.inner.dir);
-        let g = &c.growing;
-        let mut vectors = AlignedVectors::with_capacity(c.config.dim, g.live());
-        let mut ids = Vec::with_capacity(g.live());
-        let mut payloads = Vec::with_capacity(g.live());
-        for r in g.live_rows() {
-            vectors.push(g.vector(r)).expect("same dimension");
-            ids.push(g.id(r).clone());
-            payloads.push(g.payload(r).map(<[u8]>::to_vec));
+    /// Waits until collection `cid` holds fewer than `max_unsealed_rows` unsealed rows.
+    fn backpressure(&self, cid: u64) -> EngineResult<()> {
+        let limit = self.inner.opts.max_unsealed_rows;
+        loop {
+            let since = self.inner.signals.progress();
+            let unsealed = read(&self.inner.state)?
+                .collections
+                .get(&cid)
+                .map_or(0, |c| {
+                    c.growing.len() + c.frozen.as_ref().map_or(0, |f| f.rows.len())
+                });
+            if unsealed < limit {
+                return Ok(());
+            }
+            lock(&self.inner.wal)?.check()?;
+            self.inner.signals.wake(worker::Role::Sealer);
+            if !self.inner.signals.wait_progress(since) {
+                return Ok(()); // shutting down
+            }
         }
-        let graph = (ids.len() >= self.inner.opts.min_graph_rows)
-            .then(|| HnswGraph::build(&vectors, &c.dist, c.config.hnsw));
-        let (min_seq, max_seq) = g.seq_range().unwrap_or((0, 0));
-        let path = dir.join(segment_file_name(sid));
-        write_segment(
-            fs,
-            &path,
-            &SegmentData {
-                segment_id: sid,
-                metric: c.config.metric,
-                min_seq,
-                max_seq,
-                vectors: &vectors,
-                graph: graph.as_ref(),
-                ids: &ids,
-                payloads: &payloads,
-            },
-        )?;
-        Segment::open(fs, &path, Verify::Light)
+    }
+
+    /// Seals every collection's growing rows into segments, persists tombstones, removes WAL
+    /// files the manifest no longer needs, then compacts (if enabled). Collections with a seal
+    /// job begun through [`Database::begin_seal`] and not yet run are skipped.
+    pub fn checkpoint(&self) -> EngineResult<()> {
+        let _m = lock(&self.inner.maint)?;
+        self.flush()?;
+        let targets: Vec<u64> = read(&self.inner.state)?
+            .collections
+            .values()
+            .filter(|c| c.dirty() && !c.sealing)
+            .map(|c| c.id)
+            .collect();
+        for cid in targets {
+            self.seal_and_compact(cid)?;
+        }
+        Ok(())
+    }
+
+    /// Seals one collection (then compacts it, if enabled).
+    pub fn seal_collection(&self, name: &str) -> EngineResult<()> {
+        let id = self.lookup(name)?.id;
+        let _m = lock(&self.inner.maint)?;
+        self.seal_and_compact(id)
+    }
+
+    /// Runs compaction on a collection until its policy finds nothing to merge (whether or not
+    /// automatic compaction is enabled). Returns the number of merges.
+    pub fn compact(&self, name: &str) -> EngineResult<usize> {
+        let id = self.lookup(name)?.id;
+        let _c = lock(&self.inner.compaction)?;
+        self.compact_locked(id)
+    }
+
+    /// Seals, then compacts in the calling thread (waiting for the compactor if it is busy).
+    /// Caller holds `maint`.
+    fn seal_and_compact(&self, cid: u64) -> EngineResult<()> {
+        if let Some(job) = self.begin_seal_id(cid)? {
+            self.inner.signals.bump();
+            self.run_job(job)?;
+        }
+        if self.inner.opts.compaction {
+            let _c = lock(&self.inner.compaction)?;
+            self.compact_locked(cid)?;
+        }
+        Ok(())
+    }
+
+    /// Caller holds `compaction`.
+    fn compact_locked(&self, cid: u64) -> EngineResult<usize> {
+        let mut n = 0;
+        while let Some(job) = self.begin_compaction_id(cid)? {
+            self.run_job(job)?;
+            n += 1;
+        }
+        Ok(n)
+    }
+
+    /// One sealer pass: seal every full collection. Caller is the sealer thread.
+    fn seal_pass(&self) -> EngineResult<()> {
+        let _m = lock(&self.inner.maint)?;
+        let opts = &self.inner.opts;
+        let full: Vec<u64> = read(&self.inner.state)?
+            .collections
+            .values()
+            .filter(|c| opts.auto_seal && !c.sealing && c.growing.len() >= opts.seal_threshold)
+            .map(|c| c.id)
+            .collect();
+        for cid in full {
+            if let Some(job) = self.begin_seal_id(cid)? {
+                self.inner.signals.bump(); // the growing segment is empty again
+                self.run_job(job)?;
+                self.inner.signals.wake(worker::Role::Compactor);
+            }
+        }
+        Ok(())
+    }
+
+    /// One compactor pass over every collection. Caller is the compactor thread.
+    fn compact_pass(&self) -> EngineResult<()> {
+        let _c = lock(&self.inner.compaction)?;
+        let all: Vec<u64> = read(&self.inner.state)?
+            .collections
+            .keys()
+            .copied()
+            .collect();
+        for cid in all {
+            self.compact_locked(cid)?;
+        }
+        Ok(())
     }
 }
 
@@ -1078,7 +1112,8 @@ fn load_collection(fs: &dyn Fs, dir: &Path, ce: &CollectionEntry) -> EngineResul
             return Err(corrupt(&tpath, "tombstone file is behind the manifest"));
         }
         let si = c.segments.len() as u32;
-        for row in 0..m.count as u32 {
+        let count = m.count;
+        for row in 0..count as u32 {
             if tomb.is_deleted(row) {
                 continue;
             }
@@ -1090,7 +1125,8 @@ fn load_collection(fs: &dyn Fs, dir: &Path, ce: &CollectionEntry) -> EngineResul
                 )));
             }
         }
-        c.segments.push(SealedSegment::new(seg, tomb, &ce.indexes));
+        c.segments
+            .push(Some(SealedSegment::new(Arc::new(seg), tomb, &ce.indexes)));
     }
     Ok(c)
 }

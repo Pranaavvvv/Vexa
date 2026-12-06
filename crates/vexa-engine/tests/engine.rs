@@ -100,7 +100,8 @@ fn basic_crud_and_reopen() {
     let info = db.collection_info("docs").unwrap();
     assert_eq!(
         (info.segments, info.deleted_rows, info.growing_rows),
-        (1, 1, 0)
+        (1, 0, 0),
+        "half the segment was deleted, so the checkpoint's compaction rewrote it"
     );
 
     db.drop_collection("docs").unwrap();
@@ -121,6 +122,7 @@ fn hnsw_segments_match_exact_search() {
     let o = DbOptions {
         seal_threshold: 1_500,
         auto_seal: true,
+        background: false, // seal inside the upsert, so the count below is exact
         ..DbOptions::default()
     };
     let db = Database::open(fs(), dir.path(), o.clone()).unwrap();

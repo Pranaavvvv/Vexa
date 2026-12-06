@@ -69,6 +69,27 @@ enum Cmd {
         #[arg(long)]
         data_dir: Option<PathBuf>,
     },
+    /// Concurrent writes and searches, background sealing versus inline.
+    Concurrent {
+        /// Points loaded before measuring.
+        #[arg(long, default_value_t = 50_000)]
+        preload: usize,
+        /// Dimension.
+        #[arg(long, default_value_t = 64)]
+        dim: usize,
+        /// Batches written while measuring.
+        #[arg(long, default_value_t = 100)]
+        write_batches: usize,
+        /// Points per batch.
+        #[arg(long, default_value_t = 1_000)]
+        batch: usize,
+        /// Rows per sealed segment.
+        #[arg(long, default_value_t = 20_000)]
+        seal_threshold: usize,
+        /// Reader threads.
+        #[arg(long, default_value_t = 2)]
+        readers: usize,
+    },
 }
 
 #[derive(clap::Args)]
@@ -188,6 +209,14 @@ fn load_dataset(a: &AnnArgs) -> Result<vexa_bench::ann::Dataset, Box<dyn std::er
         queries,
         ground_truth,
     })
+}
+
+#[derive(Serialize)]
+struct ConcurrentReport {
+    benchmark: &'static str,
+    host: env::HostInfo,
+    params: vexa_bench::concurrent::ConcurrentParams,
+    results: Vec<vexa_bench::concurrent::ConcurrentPoint>,
 }
 
 #[derive(Serialize)]
@@ -438,6 +467,81 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 results,
             };
             report::write_result(&cli.out, &format!("filtered-{n}x{dim}"), &rep, &md)?;
+        }
+        Cmd::Concurrent {
+            preload,
+            dim,
+            write_batches,
+            batch,
+            seal_threshold,
+            readers,
+        } => {
+            use vexa_bench::concurrent;
+            let params = concurrent::ConcurrentParams {
+                preload,
+                dim,
+                write_batches,
+                batch,
+                seal_threshold,
+                readers,
+            };
+            let host = env::host_info(&cli.root);
+            let mut results = Vec::new();
+            for background in [true, false] {
+                let tmp = tempfile::tempdir()?;
+                eprintln!("background = {background}");
+                results.push(concurrent::run(&params, tmp.path(), background));
+            }
+            let mut md = format!(
+                "# Concurrent writes and searches\n\n{preload} points x {dim} dims preloaded and \
+                 sealed, then {write_batches} upsert batches of {batch} new points from one \
+                 writer while {readers} reader threads search (k=10, ef=64) without pause. \
+                 Segments seal at {seal_threshold} rows; backpressure at 3x that. Fsync \
+                 policy `Never`, so the numbers show sealing stalls, not fsync cost. \
+                 CPU: {}. commit {}.\n\n",
+                host.cpu,
+                host.git_commit.as_deref().unwrap_or("unknown"),
+            );
+            let rows: Vec<Vec<String>> = results
+                .iter()
+                .map(|r| {
+                    vec![
+                        r.mode.clone(),
+                        format!("{:.0}", r.write_points_per_sec),
+                        format!("{:.0}", r.write_p50_us),
+                        format!("{:.0}", r.write_p99_us),
+                        format!("{:.0}", r.write_max_us),
+                        r.searches.to_string(),
+                        format!("{:.0}", r.search_p50_us),
+                        format!("{:.0}", r.search_p99_us),
+                        format!("{:.0}", r.search_p999_us),
+                        r.segments_end.to_string(),
+                    ]
+                })
+                .collect();
+            md.push_str(&report::table(
+                &[
+                    "sealing",
+                    "points/s written",
+                    "write p50 us",
+                    "write p99 us",
+                    "write max us",
+                    "searches",
+                    "search p50 us",
+                    "search p99 us",
+                    "search p99.9 us",
+                    "segments at end",
+                ],
+                &rows,
+            ));
+            print!("{md}");
+            let rep = ConcurrentReport {
+                benchmark: "concurrent",
+                host,
+                params,
+                results,
+            };
+            report::write_result(&cli.out, &format!("concurrent-{preload}x{dim}"), &rep, &md)?;
         }
         Cmd::GroundTruth {
             base,

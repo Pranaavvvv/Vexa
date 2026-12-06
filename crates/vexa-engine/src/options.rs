@@ -24,6 +24,12 @@ pub enum FsyncPolicy {
     /// Records are written but not fsynced until [`crate::Database::flush`], a checkpoint or a
     /// catalog change. A crash may lose acknowledged writes (never corrupt the database).
     Never,
+    /// Like `Never`, plus a background fsync every `millis` milliseconds, which bounds how
+    /// much acknowledged work a crash can lose (by time, not by count).
+    Interval {
+        /// Milliseconds between background fsyncs (at least 1).
+        millis: u64,
+    },
 }
 
 /// Database-wide options.
@@ -39,6 +45,22 @@ pub struct DbOptions {
     pub wal_roll_bytes: u64,
     /// Segments smaller than this are searched exactly and get no HNSW graph.
     pub min_graph_rows: usize,
+    /// Seal and compact on a background thread while writes continue. When `false`, a write
+    /// that fills the growing segment seals it before returning, and compaction runs after
+    /// such seals and on [`crate::Database::compact`] (deterministic; used by the crash
+    /// simulator).
+    pub background: bool,
+    /// Backpressure: with background sealing, a writer whose collection holds this many
+    /// unsealed rows (growing plus frozen) waits until a seal job catches up.
+    pub max_unsealed_rows: usize,
+    /// Merge segments automatically (size-tiered, plus rewriting heavily deleted segments).
+    pub compaction: bool,
+    /// Segments of one size tier merged at once.
+    pub compaction_fanin: usize,
+    /// Rewrite a segment once this fraction of its rows is deleted.
+    pub compaction_deleted_ratio: f64,
+    /// Compaction never produces a segment with more live rows than this.
+    pub max_segment_rows: usize,
 }
 
 impl Default for DbOptions {
@@ -49,6 +71,47 @@ impl Default for DbOptions {
             auto_seal: true,
             wal_roll_bytes: vexa_storage::wal::DEFAULT_ROLL_BYTES,
             min_graph_rows: 256,
+            background: true,
+            max_unsealed_rows: 150_000,
+            compaction: true,
+            compaction_fanin: 4,
+            compaction_deleted_ratio: 0.3,
+            max_segment_rows: 2_000_000,
+        }
+    }
+}
+
+impl DbOptions {
+    /// Checks the options.
+    pub fn validate(&self) -> Result<(), VexaError> {
+        let bad = |m: &str| Err(VexaError::InvalidArgument(m.into()));
+        if self.seal_threshold == 0 {
+            return bad("seal_threshold must be at least 1");
+        }
+        if self.max_unsealed_rows < self.seal_threshold {
+            return bad("max_unsealed_rows must be at least seal_threshold");
+        }
+        if self.compaction_fanin < 2 {
+            return bad("compaction_fanin must be at least 2");
+        }
+        if !(self.compaction_deleted_ratio > 0.0 && self.compaction_deleted_ratio <= 1.0) {
+            return bad("compaction_deleted_ratio must be in (0, 1]");
+        }
+        if self.max_segment_rows == 0 || self.max_segment_rows > u32::MAX as usize {
+            return bad("max_segment_rows must be in 1..=u32::MAX");
+        }
+        if matches!(self.fsync, FsyncPolicy::Interval { millis: 0 }) {
+            return bad("fsync interval must be at least 1 ms");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn compaction_policy(&self) -> crate::collection::CompactionPolicy {
+        crate::collection::CompactionPolicy {
+            base: self.seal_threshold,
+            fanin: self.compaction_fanin,
+            deleted_ratio: self.compaction_deleted_ratio,
+            max_rows: self.max_segment_rows,
         }
     }
 }

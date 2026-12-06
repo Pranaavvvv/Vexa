@@ -13,6 +13,9 @@ step "cargo clippy (-D warnings)"
 cargo clippy --workspace --all-targets --locked -- -D warnings
 step "cargo test"
 cargo test --workspace --locked
+step "shuttle schedule tests (engine locks swapped for shuttle's)"
+cargo clippy -p vexa-engine --features shuttle --all-targets --locked -- -D warnings
+cargo test -p vexa-engine --features shuttle --test shuttle --release --locked
 step "cargo doc (warnings are errors)"
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
 
